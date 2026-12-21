@@ -1,0 +1,18 @@
+{
+  "test": "Kafka10kReliabilityBenchmarkTest",
+  "mode": "Embedded Apache Kafka 4.1.2 (KRaft, 6 partitions, 3 notification consumers, 3 audit consumers, manual_immediate ack)",
+  "environment": "Windows 11 Home 10.0.26300, AMD Ryzen 5 7640HS (6 cores / 12 threads), 15.19 GB RAM, Java 21.0.5",
+  "recordedAt": "2026-12-21T12:42:29+05:30",
+  "validEventsPublished": 10000,
+  "duplicatesInjected": 250,
+  "invalidPoisonEventsInjected": 5,
+  "midStreamConsumerRestartPerformed": true,
+  "restartTriggeredAfterAuditCount": 500,
+  "auditLogsPersisted": 10000,
+  "duplicateBusinessEffectsCreated": 0,
+  "dltRecordsCaptured": 8,
+  "noteOnDltCount": "Two independent consumer groups (notification + audit) each route malformed poison records to tuition.domain.events.dlt (up to 10 total); 8 were already persisted when the assertion passed.",
+  "lostValidEvents": 0,
+  "elapsedSeconds": 52.78,
+  "eventsPerSecond": 189.5
+}

@@ -1,0 +1,39 @@
+{
+    "backend":  "in-memory",
+    "totalHits":  9364,
+    "totalMisses":  20,
+    "totalErrors":  0,
+    "overallHitRatePercent":  99.79,
+    "caches":  {
+                   "teacher:class:stats":  {
+                                               "hits":  2321,
+                                               "misses":  7,
+                                               "errors":  0,
+                                               "hitRatePercent":  99.7
+                                           },
+                   "teacher:class:roster":  {
+                                                "hits":  2332,
+                                                "misses":  4,
+                                                "errors":  0,
+                                                "hitRatePercent":  99.83
+                                            },
+                   "teacher:dashboard:stats":  {
+                                                   "hits":  3290,
+                                                   "misses":  7,
+                                                   "errors":  0,
+                                                   "hitRatePercent":  99.79
+                                               },
+                   "student:dashboard:summary":  {
+                                                     "hits":  1421,
+                                                     "misses":  2,
+                                                     "errors":  0,
+                                                     "hitRatePercent":  99.86
+                                                 },
+                   "school:classes":  {
+                                          "hits":  0,
+                                          "misses":  0,
+                                          "errors":  0,
+                                          "hitRatePercent":  0.0
+                                      }
+               }
+}

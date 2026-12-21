@@ -188,12 +188,16 @@ small {
 }
 
 .brand-block strong,
-.sidebar-user strong {
+.sidebar-user strong,
+.sidebar-user span {
   display: block;
   overflow: hidden;
-  color: var(--ink);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.sidebar-user strong {
+  color: var(--ink);
 }
 
 .nav-list {

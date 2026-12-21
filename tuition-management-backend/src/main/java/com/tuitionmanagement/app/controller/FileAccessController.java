@@ -10,6 +10,7 @@ import com.tuitionmanagement.app.repository.SubmissionRepository;
 import com.tuitionmanagement.app.repository.TeacherResponseFileRepository;
 import com.tuitionmanagement.app.security.AppUserDetails;
 import com.tuitionmanagement.app.service.StorageService;
+import com.tuitionmanagement.app.service.impl.LocalFileStorageService;
 import jakarta.validation.constraints.Min;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
@@ -24,6 +25,7 @@ import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.nio.charset.StandardCharsets;
@@ -40,6 +42,7 @@ public class FileAccessController {
     private final SubmissionRepository submissionRepository;
     private final TeacherResponseFileRepository responseFileRepository;
     private final StorageService storageService;
+    private final LocalFileStorageService localFileStorageService;
 
     @Value("${storage.signed-url-ttl-minutes:15}")
     private long signedUrlTtlMinutes;
@@ -102,6 +105,22 @@ public class FileAccessController {
         ensureFileAvailable(file.getFileDeletedAt(), file.getFileId());
         byte[] content = storageService.downloadFile(file.getStorageProvider(), file.getFileId());
         return buildFileResponse(content, file.getOriginalFilename(), file.getContentType());
+    }
+
+    @GetMapping("/local/signed")
+    @PreAuthorize("permitAll()")
+    public ResponseEntity<byte[]> downloadSignedLocalFile(
+            @RequestParam String key,
+            @RequestParam long expires,
+            @RequestParam String sig
+    ) {
+        if (!localFileStorageService.verifySignedRequest(key, expires, sig)) {
+            throw new AccessDeniedException("Invalid or expired signed download URL");
+        }
+        byte[] content = localFileStorageService.downloadFile(key);
+        String contentType = key.toLowerCase().endsWith(".pdf") ? "application/pdf" : "application/octet-stream";
+        String filename = key.contains("/") ? key.substring(key.lastIndexOf('/') + 1) : key;
+        return buildFileResponse(content, filename, contentType);
     }
 
     private Submission findAuthorizedSubmission(Long submissionId, AppUserDetails userDetails) {

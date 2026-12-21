@@ -63,6 +63,7 @@ public class SecurityConfig {
                         .requestMatchers("/api/teachers/**").hasRole("TEACHER")
                         .requestMatchers("/api/students/**").hasRole("STUDENT")
                         .requestMatchers("/api/submissions/**").hasAnyRole("TEACHER", "STUDENT")
+                        .requestMatchers("/api/files/local/signed").permitAll()
                         .requestMatchers("/api/files/**").hasAnyRole("TEACHER", "STUDENT")
                         .requestMatchers("/api/notifications/**").hasAnyRole("TEACHER", "STUDENT")
                         .anyRequest().authenticated()
