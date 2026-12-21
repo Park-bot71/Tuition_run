@@ -1,0 +1,47 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: submission-retention-cleanup
+  namespace: tuition-desk
+spec:
+  schedule: "0 2 * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      activeDeadlineSeconds: 600
+      template:
+        metadata:
+          labels:
+            app: submission-retention-cleanup
+        spec:
+          restartPolicy: OnFailure
+          containers:
+            - name: cleanup
+              image: tuition-desk/backend:local
+              imagePullPolicy: IfNotPresent
+              envFrom:
+                - configMapRef:
+                    name: tuition-backend-config
+                - secretRef:
+                    name: tuition-backend-secrets
+              env:
+                - name: APP_CLEANUP_RUN_ONCE
+                  value: "true"
+                - name: SUBMISSION_CLEANUP_SCHEDULER_ENABLED
+                  value: "false"
+                - name: APP_SEED_ENABLED
+                  value: "false"
+                - name: APP_KAFKA_ENABLED
+                  value: "false"
+                - name: SERVER_PORT
+                  value: "0"
+              resources:
+                requests:
+                  cpu: "100m"
+                  memory: "384Mi"
+                limits:
+                  cpu: "500m"
+                  memory: "768Mi"

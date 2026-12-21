@@ -1,0 +1,185 @@
+{
+  "id": null,
+  "uid": "tuition-desk-overview",
+  "title": "Tuition Desk — Production Overview",
+  "tags": ["tuition-desk", "spring-boot", "redis", "kafka"],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "5s",
+  "time": { "from": "now-30m", "to": "now" },
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "HTTP Requests per Second",
+      "gridPos": { "h": 8, "w": 8, "x": 0, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        { "expr": "sum(rate(http_server_requests_seconds_count[1m]))", "legendFormat": "Total RPS", "refId": "A" },
+        { "expr": "sum by (uri) (rate(http_server_requests_seconds_count{uri!~\"/actuator.*\"}[1m]))", "legendFormat": "{{uri}}", "refId": "B" }
+      ],
+      "fieldConfig": { "defaults": { "unit": "reqps" } }
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "HTTP Latency (P50 / P95 / P99)",
+      "gridPos": { "h": 8, "w": 8, "x": 8, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        { "expr": "histogram_quantile(0.50, sum by (le) (rate(http_server_requests_seconds_bucket{uri!~\"/actuator.*\"}[1m])))", "legendFormat": "P50", "refId": "A" },
+        { "expr": "histogram_quantile(0.95, sum by (le) (rate(http_server_requests_seconds_bucket{uri!~\"/actuator.*\"}[1m])))", "legendFormat": "P95", "refId": "B" },
+        { "expr": "histogram_quantile(0.99, sum by (le) (rate(http_server_requests_seconds_bucket{uri!~\"/actuator.*\"}[1m])))", "legendFormat": "P99", "refId": "C" }
+      ],
+      "fieldConfig": { "defaults": { "unit": "s" } }
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "HTTP Error Rate (4xx / 5xx %)",
+      "gridPos": { "h": 8, "w": 8, "x": 16, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        { "expr": "100 * sum(rate(http_server_requests_seconds_count{status=~\"4..\"}[1m])) / clamp_min(sum(rate(http_server_requests_seconds_count[1m])), 0.001)", "legendFormat": "4xx %", "refId": "A" },
+        { "expr": "100 * sum(rate(http_server_requests_seconds_count{status=~\"5..\"}[1m])) / clamp_min(sum(rate(http_server_requests_seconds_count[1m])), 0.001)", "legendFormat": "5xx %", "refId": "B" }
+      ],
+      "fieldConfig": { "defaults": { "unit": "percent", "min": 0 } }
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "JVM Heap Utilization",
+      "gridPos": { "h": 8, "w": 8, "x": 0, "y": 8 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        { "expr": "sum(jvm_memory_used_bytes{area=\"heap\"})", "legendFormat": "Used", "refId": "A" },
+        { "expr": "sum(jvm_memory_committed_bytes{area=\"heap\"})", "legendFormat": "Committed", "refId": "B" },
+        { "expr": "sum(jvm_memory_max_bytes{area=\"heap\"})", "legendFormat": "Max", "refId": "C" }
+      ],
+      "fieldConfig": { "defaults": { "unit": "bytes" } }
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "CPU Consumption",
+      "gridPos": { "h": 8, "w": 8, "x": 8, "y": 8 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        { "expr": "process_cpu_usage * 100", "legendFormat": "Process CPU %", "refId": "A" },
+        { "expr": "system_cpu_usage * 100", "legendFormat": "System CPU %", "refId": "B" }
+      ],
+      "fieldConfig": { "defaults": { "unit": "percent", "min": 0, "max": 100 } }
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "GC Pause Activity",
+      "gridPos": { "h": 8, "w": 8, "x": 16, "y": 8 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        { "expr": "rate(jvm_gc_pause_seconds_sum[1m])", "legendFormat": "{{action}} ({{cause}})", "refId": "A" },
+        { "expr": "rate(jvm_gc_pause_seconds_count[1m])", "legendFormat": "GC Count/s", "refId": "B" }
+      ],
+      "fieldConfig": { "defaults": { "unit": "s" } }
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "HikariCP Database Connection Pool",
+      "gridPos": { "h": 8, "w": 8, "x": 0, "y": 16 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        { "expr": "hikaricp_connections_active", "legendFormat": "Active", "refId": "A" },
+        { "expr": "hikaricp_connections_idle", "legendFormat": "Idle", "refId": "B" },
+        { "expr": "hikaricp_connections_pending", "legendFormat": "Pending", "refId": "C" },
+        { "expr": "hikaricp_connections_max", "legendFormat": "Max", "refId": "D" }
+      ]
+    },
+    {
+      "id": 8,
+      "type": "gauge",
+      "title": "Redis Cache Hit Rate %",
+      "gridPos": { "h": 8, "w": 8, "x": 8, "y": 16 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        { "expr": "100 * sum(tuition_cache_requests_total{result=\"hit\"}) / clamp_min(sum(tuition_cache_requests_total), 1)", "legendFormat": "Hit Rate", "refId": "A" }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "min": 0,
+          "max": 100,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "red", "value": null },
+              { "color": "yellow", "value": 60 },
+              { "color": "green", "value": 85 }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": 9,
+      "type": "timeseries",
+      "title": "Redis Cache Hit / Miss / Error Rates",
+      "gridPos": { "h": 8, "w": 8, "x": 16, "y": 16 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        { "expr": "sum by (result) (rate(tuition_cache_requests_total[1m]))", "legendFormat": "{{result}}", "refId": "A" },
+        { "expr": "sum(rate(tuition_cache_errors_total[1m]))", "legendFormat": "errors", "refId": "B" }
+      ],
+      "fieldConfig": { "defaults": { "unit": "ops" } }
+    },
+    {
+      "id": 10,
+      "type": "timeseries",
+      "title": "Kafka Consumer Lag & Outbox Pending",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 24 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        { "expr": "max by (client_id) (kafka_consumer_fetch_manager_records_lag_max)", "legendFormat": "Lag {{client_id}}", "refId": "A" },
+        { "expr": "tuition_kafka_outbox_pending", "legendFormat": "Outbox Pending", "refId": "B" }
+      ]
+    },
+    {
+      "id": 11,
+      "type": "timeseries",
+      "title": "Kafka Event Throughput & Failures",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 24 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        { "expr": "sum by (consumer) (rate(tuition_kafka_events_processed_total[1m]))", "legendFormat": "Processed ({{consumer}})", "refId": "A" },
+        { "expr": "sum(rate(tuition_kafka_events_duplicates_total[1m]))", "legendFormat": "Duplicates", "refId": "B" },
+        { "expr": "sum(rate(tuition_kafka_events_dead_lettered_total[1m]))", "legendFormat": "Dead-lettered", "refId": "C" },
+        { "expr": "sum(rate(tuition_kafka_outbox_retries_total[1m]))", "legendFormat": "Outbox Retries", "refId": "D" }
+      ],
+      "fieldConfig": { "defaults": { "unit": "ops" } }
+    },
+    {
+      "id": 12,
+      "type": "timeseries",
+      "title": "Object Storage Uploads (Success vs Failure)",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 32 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        { "expr": "sum by (provider, outcome) (tuition_storage_uploads_total)", "legendFormat": "{{provider}} — {{outcome}}", "refId": "A" }
+      ]
+    },
+    {
+      "id": 13,
+      "type": "stat",
+      "title": "Scheduled Retention Cleanup Statistics",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 32 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        { "expr": "sum(tuition_cleanup_runs_total)", "legendFormat": "Cleanup Runs", "refId": "A" },
+        { "expr": "sum(tuition_cleanup_files_deleted_total)", "legendFormat": "Files Expired", "refId": "B" },
+        { "expr": "sum(tuition_cleanup_orphans_deleted_total)", "legendFormat": "Orphans Removed", "refId": "C" },
+        { "expr": "sum(tuition_cleanup_failures_total)", "legendFormat": "Failures", "refId": "D" }
+      ]
+    }
+  ]
+}
