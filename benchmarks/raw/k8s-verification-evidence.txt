@@ -1,0 +1,158 @@
+﻿=== TUITION DESK KUBERNETES (kind) VERIFICATION EVIDENCE ===
+Date: 2026-12-21T14:15:29.1195988+05:30
+
+--- DEMO 1: MULTI-REPLICA LOAD DISTRIBUTION (HTTP 200) ---
+HTTP 200: 200, Errors: 0
+backend-564b8bb699-2zqnk => http_server_requests_seconds_count{application="tuition-management-backend",error="none",exception="none",method="GET",outcome="SUCCESS",status="200",uri="/api/teachers/dashboard/stats"} 53
+backend-564b8bb699-d2p5p => http_server_requests_seconds_count{application="tuition-management-backend",error="none",exception="none",method="GET",outcome="SUCCESS",status="200",uri="/api/teachers/dashboard/stats"} 55
+backend-564b8bb699-m9fcq => http_server_requests_seconds_count{application="tuition-management-backend",error="none",exception="none",method="GET",outcome="SUCCESS",status="200",uri="/api/teachers/dashboard/stats"} 43
+backend-564b8bb699-rlrkk => http_server_requests_seconds_count{application="tuition-management-backend",error="none",exception="none",method="GET",outcome="SUCCESS",status="200",uri="/api/teachers/dashboard/stats"} 50
+
+--- DEMO 2: POD SELF-HEALING ---
+BEFORE DELETE (victim=backend-564b8bb699-2zqnk):
+NAME                       READY   STATUS    RESTARTS        AGE     IP            NODE                         NOMINATED NODE   READINESS GATES
+backend-564b8bb699-2zqnk   1/1     Running   0               2m35s   10.244.0.19   tuition-desk-control-plane   <none>           <none>
+backend-564b8bb699-d2p5p   1/1     Running   0               2m35s   10.244.0.20   tuition-desk-control-plane   <none>           <none>
+backend-564b8bb699-m9fcq   1/1     Running   0               2m48s   10.244.0.18   tuition-desk-control-plane   <none>           <none>
+backend-564b8bb699-rlrkk   1/1     Running   1 (5m30s ago)   6m20s   10.244.0.15   tuition-desk-control-plane   <none>           <none>
+AFTER SELF-HEAL:
+NAME                       READY   STATUS    RESTARTS       AGE     IP            NODE                         NOMINATED NODE   READINESS GATES
+backend-564b8bb699-4bfl7   1/1     Running   0              36s     10.244.0.21   tuition-desk-control-plane   <none>           <none>
+backend-564b8bb699-d2p5p   1/1     Running   0              3m11s   10.244.0.20   tuition-desk-control-plane   <none>           <none>
+backend-564b8bb699-m9fcq   1/1     Running   0              3m24s   10.244.0.18   tuition-desk-control-plane   <none>           <none>
+backend-564b8bb699-rlrkk   1/1     Running   1 (6m6s ago)   6m56s   10.244.0.15   tuition-desk-control-plane   <none>           <none>
+
+--- DEMO 5: DEDICATED RETENTION CRONJOB ---
+CRONJOB LOGS:
+2026-12-21T08:46:49.462Z  INFO 1 --- [tuition-management-backend] [           main] c.t.app.TuitionManagementApplication     : Starting TuitionManagementApplication v0.0.1-SNAPSHOT using Java 21.0.13.1 with PID 1 (/app/app.jar started by appuser in /app)
+2026-12-21T08:46:58.115Z  INFO 1 --- [tuition-management-backend] [           main] .RepositoryConfigurationExtensionSupport : Spring Data Redis - Could not safely identify store assignment for repository candidate interface com.tuitionmanagement.app.repository.CleanupJobRunRepository; If you want this repository to be a Redis repository, consider annotating your entities with one of these annotations: org.springframework.data.redis.core.RedisHash (preferred), or consider extending one of the following types with your repository: org.springframework.data.keyvalue.repository.KeyValueRepository
+2026-12-21T08:47:03.548Z  INFO 1 --- [tuition-management-backend] [           main] b.w.c.s.WebApplicationContextInitializer : Root WebApplicationContext: initialization completed in 13691 ms
+2026-12-21T08:47:06.822Z  INFO 1 --- [tuition-management-backend] [           main] com.zaxxer.hikari.HikariDataSource       : HikariPool-1 - Start completed.
+2026-12-21T08:47:42.463Z  INFO 1 --- [tuition-management-backend] [           main] o.s.boot.tomcat.TomcatWebServer          : Tomcat started on port 45385 (http) with context path '/'
+2026-12-21T08:47:42.552Z  INFO 1 --- [tuition-management-backend] [           main] c.t.app.TuitionManagementApplication     : Started TuitionManagementApplication in 56.194 seconds (process running for 61.081)
+2026-12-21T08:47:42.948Z  INFO 1 --- [tuition-management-backend] [           main] ubmissionCleanupJob$OneShotCleanupRunner : Running one-shot submission cleanup job (CronJob mode)
+2026-12-21T08:47:44.216Z  INFO 1 --- [tuition-management-backend] [           main] c.t.a.s.i.SubmissionCleanupServiceImpl   : Found 0 submissions eligible for file-retention cleanup; cutoff=2026-12-11T08:47:43.758703965Z
+2026-12-21T08:47:48.600Z  INFO 1 --- [tuition-management-backend] [           main] ubmissionCleanupJob$OneShotCleanupRunner : Completed one-shot submission cleanup job; expiredFilesSubmissions=0
+2026-12-21T08:47:48.813Z  INFO 1 --- [tuition-management-backend] [           main] com.zaxxer.hikari.HikariDataSource       : HikariPool-1 - Shutdown completed.
+DB VERIFICATION:
+CRONJOB 2 (WITH EXPIRED ROW) LOGS:
+2026-12-21T08:48:41.261Z  INFO 1 --- [tuition-management-backend] [           main] .RepositoryConfigurationExtensionSupport : Spring Data Redis - Could not safely identify store assignment for repository candidate interface com.tuitionmanagement.app.repository.CleanupJobRunRepository; If you want this repository to be a Redis repository, consider annotating your entities with one of these annotations: org.springframework.data.redis.core.RedisHash (preferred), or consider extending one of the following types with your repository: org.springframework.data.keyvalue.repository.KeyValueRepository
+2026-12-21T08:48:46.262Z  INFO 1 --- [tuition-management-backend] [           main] b.w.c.s.WebApplicationContextInitializer : Root WebApplicationContext: initialization completed in 12101 ms
+2026-12-21T08:48:49.943Z  INFO 1 --- [tuition-management-backend] [           main] com.zaxxer.hikari.HikariDataSource       : HikariPool-1 - Start completed.
+2026-12-21T08:49:28.743Z  INFO 1 --- [tuition-management-backend] [           main] ubmissionCleanupJob$OneShotCleanupRunner : Running one-shot submission cleanup job (CronJob mode)
+2026-12-21T08:49:30.136Z  INFO 1 --- [tuition-management-backend] [           main] c.t.a.s.i.SubmissionCleanupServiceImpl   : Found 1 submissions eligible for file-retention cleanup; cutoff=2026-12-11T08:49:29.261933361Z
+2026-12-21T08:49:34.468Z  INFO 1 --- [tuition-management-backend] [           main] c.t.a.s.i.SubmissionCleanupServiceImpl   : Storage delete succeeded for submissionId=1502, fileRole=submission, provider=MINIO, fileId=local-expired-test.pdf
+2026-12-21T08:49:34.738Z  INFO 1 --- [tuition-management-backend] [           main] c.t.a.s.i.SubmissionCleanupServiceImpl   : Retention cleanup preserved academic record for submissionId=1502; expiredResponses=0, expiredSubmissions=1
+2026-12-21T08:49:35.374Z  INFO 1 --- [tuition-management-backend] [           main] ubmissionCleanupJob$OneShotCleanupRunner : Completed one-shot submission cleanup job; expiredFilesSubmissions=1
+2026-12-21T08:49:35.637Z  INFO 1 --- [tuition-management-backend] [           main] com.zaxxer.hikari.HikariDataSource       : HikariPool-1 - Shutdown completed.
+CRONJOB DB VERIFICATION:
+id	instance_id	trigger_mode	status	eligible_count	expired_submissions_count	deleted_files_count	failed_deletes_count	started_at	completed_at
+1	cleanup-manual-demo-dgkmq	CRONJOB	COMPLETED	0	0	0	0	2026-12-21 08:47:43.758704	2026-12-21 08:47:48.421156
+2	cleanup-manual-expire-demo-sbn28	CRONJOB	COMPLETED	1	1	1	0	2026-12-21 08:49:29.261933	2026-12-21 08:49:35.159827
+id	title	status	grade	file_id	file_url	file_deleted_at
+1502	K8s Expired Retention Demo	GRADED	A+	NULL	NULL	2026-12-21 08:49:29.261933
+
+--- DEMO 3: ZERO-5XX ROLLING UPDATE ---
+RS BEFORE:
+backend-564b8bb699   2     2     2     10m
+RS AFTER:
+backend-564b8bb699   0     0     0     13m
+backend-8fddf8dc6    4     4     4     2m29s
+
+    checks_total.......: 4486   28.205789/s
+    checks_succeeded...: 99.86% 4480 out of 4486
+    checks_failed......: 0.13%  6 out of 4486
+
+    Γ£ô login status 200
+    Γ£ô login returns token
+    Γ£ù status 200
+      Γå│  99% ΓÇö Γ£ô 4478 / Γ£ù 6
+
+    CUSTOM
+    http_5xx_responses.............: 0      0/s
+
+    HTTP
+    http_req_duration..............: avg=104.95ms min=3.68ms  med=8.93ms  max=30.01s p(90)=36.82ms p(95)=173.37ms
+      { expected_response:true }...: avg=64.89ms  min=3.68ms  med=8.93ms  max=5.02s  p(90)=36.09ms p(95)=165.3ms 
+    http_req_failed................: 0.13%  6 out of 4485
+    http_reqs......................: 4485   28.199502/s
+
+    EXECUTION
+    dropped_iterations.............: 17     0.106888/s
+    iteration_duration.............: avg=115.35ms min=14.16ms med=19.51ms max=30.02s p(90)=48.76ms p(95)=184.89ms
+    iterations.....................: 4484   28.193214/s
+    vus............................: 3      min=0         max=32
+    vus_max........................: 37     min=20        max=37
+
+    NETWORK
+    data_received..................: 4.5 MB 29 kB/s
+    data_sent......................: 1.5 MB 9.2 kB/s
+
+
+
+
+running (2m39.0s), 00/37 VUs, 4484 complete and 0 interrupted iterations
+rolling_update_probe Γ£ô [ 100% ] 00/37 VUs  2m30s  30.00 iters/s
+
+--- FINAL CLUSTER STATE ---
+N A M E                                                                       R E A D Y       S T A T U S             R E S T A R T S             A G E  
+ p o d / b a c k e n d - 8 f d d f 8 d c 6 - 4 6 r 7 p                         1 / 1           R u n n i n g           0                           5 m 4 0 s  
+ p o d / b a c k e n d - 8 f d d f 8 d c 6 - 8 6 r 4 x                         1 / 1           R u n n i n g           0                           3 m 4 s  
+ p o d / b a c k e n d - 8 f d d f 8 d c 6 - h 7 x n 8                         1 / 1           R u n n i n g           0                           5 m 2 0 s  
+ p o d / b a c k e n d - 8 f d d f 8 d c 6 - n l l r t                         1 / 1           R u n n i n g           0                           4 m 2 4 s  
+ p o d / b a c k e n d - 8 f d d f 8 d c 6 - x x t l s                         1 / 1           R u n n i n g           0                           3 m 4 8 s  
+ p o d / c l e a n u p - m a n u a l - d e m o - d g k m q                     0 / 1           C o m p l e t e d       0                           9 m 1 7 s  
+ p o d / c l e a n u p - m a n u a l - e x p i r e - d e m o - s b n 2 8       0 / 1           C o m p l e t e d       0                           7 m 3 2 s  
+ p o d / f r o n t e n d - 6 9 5 8 f 9 d 9 7 f - s t d t h                     1 / 1           R u n n i n g           0                           1 6 m  
+ p o d / f r o n t e n d - 6 9 5 8 f 9 d 9 7 f - x p 9 n q                     1 / 1           R u n n i n g           0                           1 6 m  
+ p o d / k a f k a - 5 5 8 c 9 d 7 6 9 8 - l h w 2 s                           1 / 1           R u n n i n g           0                           1 8 m  
+ p o d / m a i l p i t - 5 c 5 5 6 5 d d 4 7 - h k w 5 d                       1 / 1           R u n n i n g           0                           1 8 m  
+ p o d / m i n i o - 7 7 6 7 b 4 4 7 9 f - 6 s s n r                           1 / 1           R u n n i n g           0                           1 8 m  
+ p o d / m y s q l - 5 c 9 6 c c 9 9 - 8 h 6 b h                               1 / 1           R u n n i n g           1   ( 8 4 s   a g o )       1 8 m  
+ p o d / r e d i s - 7 c 5 9 5 7 9 7 6 f - d 4 2 5 f                           1 / 1           R u n n i n g           0                           1 8 m  
+  
+ N A M E                               T Y P E                 C L U S T E R - I P             E X T E R N A L - I P       P O R T ( S )                           A G E  
+ s e r v i c e / b a c k e n d         N o d e P o r t         1 0 . 9 6 . 8 1 . 1 3 2         < n o n e >                 8 0 8 0 : 3 0 0 8 0 / T C P             1 6 m  
+ s e r v i c e / f r o n t e n d       N o d e P o r t         1 0 . 9 6 . 1 2 . 8 4           < n o n e >                 8 0 : 3 0 0 8 1 / T C P                 1 6 m  
+ s e r v i c e / k a f k a             C l u s t e r I P       1 0 . 9 6 . 1 2 . 1 8 9         < n o n e >                 9 0 9 2 / T C P                         1 8 m  
+ s e r v i c e / m a i l p i t         C l u s t e r I P       1 0 . 9 6 . 2 2 8 . 1 3 7       < n o n e >                 1 0 2 5 / T C P , 8 0 2 5 / T C P       1 8 m  
+ s e r v i c e / m i n i o             C l u s t e r I P       1 0 . 9 6 . 1 6 7 . 1 3 0       < n o n e >                 9 0 0 0 / T C P , 9 0 0 1 / T C P       1 8 m  
+ s e r v i c e / m y s q l             C l u s t e r I P       1 0 . 9 6 . 2 0 9 . 1 5 5       < n o n e >                 3 3 0 6 / T C P                         1 8 m  
+ s e r v i c e / r e d i s             C l u s t e r I P       1 0 . 9 6 . 1 4 8 . 6 2         < n o n e >                 6 3 7 9 / T C P                         1 8 m  
+  
+ N A M E                                               R E A D Y       U P - T O - D A T E       A V A I L A B L E       A G E  
+ d e p l o y m e n t . a p p s / b a c k e n d         5 / 5           5                         5                       1 6 m  
+ d e p l o y m e n t . a p p s / f r o n t e n d       2 / 2           2                         2                       1 6 m  
+ d e p l o y m e n t . a p p s / k a f k a             1 / 1           1                         1                       1 8 m  
+ d e p l o y m e n t . a p p s / m a i l p i t         1 / 1           1                         1                       1 8 m  
+ d e p l o y m e n t . a p p s / m i n i o             1 / 1           1                         1                       1 8 m  
+ d e p l o y m e n t . a p p s / m y s q l             1 / 1           1                         1                       1 8 m  
+ d e p l o y m e n t . a p p s / r e d i s             1 / 1           1                         1                       1 8 m  
+  
+ N A M E                                                                     D E S I R E D       C U R R E N T       R E A D Y       A G E  
+ r e p l i c a s e t . a p p s / b a c k e n d - 5 6 4 b 8 b b 6 9 9         0                   0                   0               1 6 m  
+ r e p l i c a s e t . a p p s / b a c k e n d - 8 f d d f 8 d c 6           5                   5                   5               5 m 4 0 s  
+ r e p l i c a s e t . a p p s / f r o n t e n d - 6 9 5 8 f 9 d 9 7 f       2                   2                   2               1 6 m  
+ r e p l i c a s e t . a p p s / k a f k a - 5 5 8 c 9 d 7 6 9 8             1                   1                   1               1 8 m  
+ r e p l i c a s e t . a p p s / m a i l p i t - 5 c 5 5 6 5 d d 4 7         1                   1                   1               1 8 m  
+ r e p l i c a s e t . a p p s / m i n i o - 7 7 6 7 b 4 4 7 9 f             1                   1                   1               1 8 m  
+ r e p l i c a s e t . a p p s / m y s q l - 5 c 9 6 c c 9 9                 1                   1                   1               1 8 m  
+ r e p l i c a s e t . a p p s / r e d i s - 7 c 5 9 5 7 9 7 6 f             1                   1                   1               1 8 m  
+  
+ N A M E                                                                                             R E F E R E N C E                         T A R G E T S               M I N P O D S       M A X P O D S       R E P L I C A S       A G E  
+ h o r i z o n t a l p o d a u t o s c a l e r . a u t o s c a l i n g / b a c k e n d - h p a       D e p l o y m e n t / b a c k e n d       c p u :   6 % / 6 0 %       2                   5                   5                     1 6 m  
+  
+ N A M E                                                                                   S C H E D U L E         T I M E Z O N E       S U S P E N D       A C T I V E       L A S T   S C H E D U L E       A G E  
+ c r o n j o b . b a t c h / s u b m i s s i o n - r e t e n t i o n - c l e a n u p       0   2   *   *   *       < n o n e >           F a l s e           0                 < n o n e >                     1 6 m  
+  
+ N A M E                                                                       S T A T U S           C O M P L E T I O N S       D U R A T I O N       A G E  
+ j o b . b a t c h / c l e a n u p - m a n u a l - d e m o                     C o m p l e t e       1 / 1                       7 1 s                 9 m 1 7 s  
+ j o b . b a t c h / c l e a n u p - m a n u a l - e x p i r e - d e m o       C o m p l e t e       1 / 1                       7 3 s                 7 m 3 2 s  
+  
+ N A M E                                                                                           C L A S S       H O S T S                       A D D R E S S       P O R T S       A G E  
+ i n g r e s s . n e t w o r k i n g . k 8 s . i o / t u i t i o n - d e s k - i n g r e s s       n g i n x       t u i t i o n . l o c a l                           8 0             1 6 m  
+  
+ N A M E                                                             S T A T U S       V O L U M E                                                                           C A P A C I T Y       A C C E S S   M O D E S       S T O R A G E C L A S S       V O L U M E A T T R I B U T E S C L A S S       A G E  
+ p e r s i s t e n t v o l u m e c l a i m / m i n i o - p v c       B o u n d         p v c - a 2 1 1 d f 8 7 - 0 1 5 0 - 4 f b 5 - 9 0 5 b - 9 2 d f 9 2 4 4 d 2 6 5       2 G i                 R W O                         s t a n d a r d               < u n s e t >                                   1 8 m  
+ p e r s i s t e n t v o l u m e c l a i m / m y s q l - p v c       B o u n d         p v c - 4 c b 0 e d 2 0 - 8 2 6 5 - 4 a 1 6 - 9 f 2 c - 8 d 7 6 0 6 0 1 e 2 7 d       2 G i                 R W O                         s t a n d a r d               < u n s e t >                                   1 8 m  
+ 

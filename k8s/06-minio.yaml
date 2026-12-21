@@ -26,9 +26,11 @@ spec:
       labels:
         app: minio
     spec:
+      securityContext:
+        fsGroup: 65532
       containers:
         - name: minio
-          image: minio/minio:latest
+          image: cgr.dev/chainguard/minio:latest
           args: ["server", "/data", "--console-address", ":9001"]
           ports:
             - containerPort: 9000

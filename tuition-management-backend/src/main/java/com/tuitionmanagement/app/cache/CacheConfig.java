@@ -83,10 +83,13 @@ public class CacheConfig implements CachingConfigurer {
         perCache.put(CacheNames.STUDENT_DASHBOARD_SUMMARY, jsonConfig(baseConfig, Duration.ofMinutes(3), StudentDashboardSummaryResponse.class));
         perCache.put(CacheNames.SCHOOL_CLASSES, jsonConfig(baseConfig, Duration.ofMinutes(30), SchoolClassInfo.class));
 
-        return RedisCacheManager.builder(connectionFactory)
+        RedisCacheManager manager = RedisCacheManager.builder(connectionFactory)
                 .cacheDefaults(baseConfig.entryTtl(Duration.ofMinutes(2)))
                 .withInitialCacheConfigurations(perCache)
                 .build();
+        manager.initializeCaches();
+        manager.afterPropertiesSet();
+        return manager;
     }
 
     private <T> RedisCacheConfiguration jsonConfig(RedisCacheConfiguration base, Duration ttl, Class<T> type) {

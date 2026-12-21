@@ -25,5 +25,6 @@ data:
   APP_SEED_ENABLED: "true"
   CORS_ALLOWED_ORIGINS: "http://localhost:3000,http://localhost:8080,http://tuition.local"
   SUBMISSION_RETENTION_DAYS: "10"
+  JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=65.0"
   # Disable in-process scheduler on backend web replicas; handled by CronJob!
   SUBMISSION_CLEANUP_SCHEDULER_ENABLED: "false"

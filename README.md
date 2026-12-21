@@ -38,8 +38,11 @@ Tuition Desk is a Spring Boot 4 / Java 21 + React 19 / Vite 7 + MySQL 8 applicat
 ```bash
 cp .env.example .env
 # Edit .env with strong local values (no real cloud credentials needed)
+# Tip: if a host MySQL service already uses port 3306, set MYSQL_PORT=3307 in .env
 docker compose up --build
 ```
+
+> **Note on MinIO image**: Docker Compose and Kubernetes use `cgr.dev/chainguard/minio:latest` (uid `65532`, includes `/usr/bin/minio` and `/usr/bin/mc`) because `minio/minio:latest` is no longer publicly pulled from Docker Hub.
 
 Optional Kafka UI:
 ```bash
@@ -114,7 +117,23 @@ kubectl apply -f k8s/03-mysql.yaml -f k8s/04-redis.yaml -f k8s/05-kafka.yaml -f 
 kubectl apply -f k8s/08-backend.yaml -f k8s/09-backend-hpa.yaml -f k8s/10-cleanup-cronjob.yaml -f k8s/11-frontend.yaml -f k8s/12-ingress.yaml
 ```
 
-Install `metrics-server` (with `--kubelet-insecure-tls` for `kind`) to enable CPU-based HPA scaling between 2 and 5 replicas.
+Install `metrics-server` (with `--kubelet-insecure-tls` for `kind`) to enable CPU-based HPA scaling between 2 and 5 replicas:
+
+```bash
+kubectl apply -f https://github.com/kubernetes-sigs/metrics-server/releases/latest/download/components.yaml
+kubectl patch deployment metrics-server -n kube-system --type=json -p='[{"op":"add","path":"/spec/template/spec/containers/0/args/-","value":"--kubelet-insecure-tls"}]'
+```
+
+> **Switching between Compose and `kind`**: Both bind host ports `3000` and `8080`. Run `docker compose stop` before `kind create cluster` or `docker start tuition-desk-control-plane`, and run `docker stop tuition-desk-control-plane` before `docker compose start`.
+
+### Verified Highlights
+- **Tests**: 27/27 unit/MockMvc/Embedded Kafka tests + `ContainersIntegrationTest` (real MySQL 8, Redis 7, Kafka KRaft) passing.
+- **Redis Caching**: **99.86%** hit rate (0 errors) on Compose MySQL 8 (3,002 rows); P50 `9.41ms → 5.28ms` (-43.9%), P95 `19.55ms → 12.12ms` (-38.0%).
+- **Sustained Load**: **99.76 req/s**, **0.00% errors**, P95 `28.24ms`, P99 `36.76ms` on Compose.
+- **Kafka 10k Reliability**: **10,000/10,000** valid events processed across consumer restart, 250 duplicates deduplicated, 5 poison messages routed to DLT, **0 lost events**.
+- **Kubernetes (`kind` v1.37.0)**: Multi-replica load distribution (`53/55/43/50`), pod self-healing in `36s`, rolling update with **`0` HTTP 5xx**, HPA scaling **2 → 5 replicas** (peak `153%/60%` CPU), and retention `CronJob` preserving `GRADED`/`A+` records.
+
+See [`docs/BENCHMARKS.md`](docs/BENCHMARKS.md) for full methodology, honest caveats, and raw artifacts.
 
 ---
 
