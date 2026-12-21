@@ -8,24 +8,21 @@ import StatusBadge from '../components/StatusBadge.jsx';
 import { formatDateTime, labelFromEnum } from '../utils/formatters.js';
 
 export default function TeacherDashboard() {
-  const [classNine, setClassNine] = useState([]);
-  const [classTen, setClassTen] = useState([]);
-  const [submissions, setSubmissions] = useState([]);
+  const [stats, setStats] = useState(null);
+  const [recentSubmissions, setRecentSubmissions] = useState([]);
   const [error, setError] = useState(null);
   const [isLoading, setLoading] = useState(true);
 
   useEffect(() => {
     let active = true;
     Promise.all([
-      api.listClassStudents('CLASS_9'),
-      api.listClassStudents('CLASS_10'),
-      api.listTeacherSubmissions()
+      api.getTeacherDashboardStats(),
+      api.listTeacherSubmissionsPaged({ page: 0, size: 5 })
     ])
-      .then(([nine, ten, allSubmissions]) => {
+      .then(([dashboardStats, submissionPage]) => {
         if (!active) return;
-        setClassNine(nine);
-        setClassTen(ten);
-        setSubmissions(allSubmissions);
+        setStats(dashboardStats);
+        setRecentSubmissions(submissionPage?.content ?? []);
       })
       .catch((requestError) => {
         if (active) setError(requestError);
@@ -39,12 +36,15 @@ export default function TeacherDashboard() {
     };
   }, []);
 
-  const pendingCount = submissions.filter((submission) => submission.status === 'SUBMITTED').length;
-  const homeworkPending = submissions.filter((submission) => submission.type === 'HOMEWORK' && submission.status === 'SUBMITTED').length;
-  const examPending = submissions.filter((submission) => submission.type === 'EXAM' && submission.status === 'SUBMITTED').length;
-  const punishmentPending = submissions.filter((submission) => submission.type === 'PUNISHMENT' && submission.status === 'SUBMITTED').length;
-  const gradedCount = submissions.filter((submission) => submission.grade).length;
-  const recentSubmissions = submissions.slice(0, 5);
+  const pendingCount = stats?.pendingCount ?? 0;
+  const homeworkPending = stats?.homeworkPending ?? 0;
+  const examPending = stats?.examPending ?? 0;
+  const punishmentPending = stats?.punishmentPending ?? 0;
+  const gradedCount = stats?.gradedCount ?? 0;
+  const classNineCount = stats?.classNineStudents ?? 0;
+  const classTenCount = stats?.classTenStudents ?? 0;
+  const totalStudents = stats?.totalStudents ?? 0;
+  const totalSubmissions = stats?.totalSubmissions ?? 0;
 
   return (
     <section className="page-stack">
@@ -85,13 +85,13 @@ export default function TeacherDashboard() {
         <Link className="metric-tile" to="/teacher/students">
           <span className="metric-icon"><UsersRound size={20} aria-hidden="true" /></span>
           <span>Students in Class 9</span>
-          <strong>{classNine.length}</strong>
+          <strong>{classNineCount}</strong>
           <small>Active roster</small>
         </Link>
         <Link className="metric-tile" to="/teacher/students">
           <span className="metric-icon"><UsersRound size={20} aria-hidden="true" /></span>
           <span>Students in Class 10</span>
-          <strong>{classTen.length}</strong>
+          <strong>{classTenCount}</strong>
           <small>Active roster</small>
         </Link>
         <Link className="metric-tile" to="/submissions">
@@ -131,12 +131,12 @@ export default function TeacherDashboard() {
           <div className="section-heading">
             <div>
               <h2>Quick statistics</h2>
-              <p>Snapshot of review progress.</p>
+              <p>Cached snapshot of review progress.</p>
             </div>
           </div>
           <div className="stat-list">
-            <div><span>Total students</span><strong>{classNine.length + classTen.length}</strong></div>
-            <div><span>Total submissions</span><strong>{submissions.length}</strong></div>
+            <div><span>Total students</span><strong>{totalStudents}</strong></div>
+            <div><span>Total submissions</span><strong>{totalSubmissions}</strong></div>
             <div><span>Pending review</span><strong>{pendingCount}</strong></div>
             <div><span>Graded work</span><strong>{gradedCount}</strong></div>
           </div>

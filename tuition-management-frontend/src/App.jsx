@@ -2,6 +2,7 @@ import { Navigate, Route, Routes } from 'react-router-dom';
 import AppLayout from './components/AppLayout.jsx';
 import ProtectedRoute from './components/ProtectedRoute.jsx';
 import LoginPage from './pages/LoginPage.jsx';
+import NotificationsPage from './pages/NotificationsPage.jsx';
 import StudentDashboard from './pages/StudentDashboard.jsx';
 import StudentRemarksPage from './pages/StudentRemarksPage.jsx';
 import StudentUploadPage from './pages/StudentUploadPage.jsx';
@@ -33,6 +34,7 @@ export default function App() {
 
           <Route path="/submissions" element={<SubmissionListPage />} />
           <Route path="/submissions/:submissionId" element={<SubmissionDetailPage />} />
+          <Route path="/notifications" element={<NotificationsPage />} />
         </Route>
       </Route>
 

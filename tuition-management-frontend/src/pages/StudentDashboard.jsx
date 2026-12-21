@@ -12,6 +12,7 @@ export default function StudentDashboard() {
   const [submissions, setSubmissions] = useState([]);
   const [remarks, setRemarks] = useState([]);
   const [graded, setGraded] = useState([]);
+  const [summary, setSummary] = useState(null);
   const [error, setError] = useState(null);
   const [isLoading, setLoading] = useState(true);
   const responseFiles = submissions.flatMap((submission) =>
@@ -20,9 +21,15 @@ export default function StudentDashboard() {
 
   useEffect(() => {
     let active = true;
-    Promise.all([api.listOwnSubmissions(), api.listRecentRemarks(), api.listGradedSubmissions()])
-      .then(([ownSubmissions, recentRemarks, gradedSubmissions]) => {
+    Promise.all([
+      api.getStudentDashboardSummary(),
+      api.listOwnSubmissions(),
+      api.listRecentRemarks(),
+      api.listGradedSubmissions()
+    ])
+      .then(([dashboardSummary, ownSubmissions, recentRemarks, gradedSubmissions]) => {
         if (!active) return;
+        setSummary(dashboardSummary);
         setSubmissions(ownSubmissions);
         setRemarks(recentRemarks);
         setGraded(gradedSubmissions);
@@ -60,19 +67,19 @@ export default function StudentDashboard() {
         <Link className="metric-tile" to="/submissions">
           <span className="metric-icon"><BookOpenCheck size={20} aria-hidden="true" /></span>
           <span>Submitted files</span>
-          <strong>{submissions.length}</strong>
+          <strong>{summary?.totalSubmissions ?? submissions.length}</strong>
           <small>All work</small>
         </Link>
         <Link className="metric-tile" to="/submissions">
           <span className="metric-icon"><BookOpenCheck size={20} aria-hidden="true" /></span>
           <span>Graded</span>
-          <strong>{graded.length}</strong>
+          <strong>{summary?.gradedSubmissions ?? graded.length}</strong>
           <small>Reviewed work</small>
         </Link>
         <Link className="metric-tile" to="/student/remarks">
           <span className="metric-icon"><MessageSquareText size={20} aria-hidden="true" /></span>
           <span>Recent remarks</span>
-          <strong>{remarks.length}</strong>
+          <strong>{summary?.recentRemarksCount ?? remarks.length}</strong>
           <small>Last 10 days</small>
         </Link>
       </div>

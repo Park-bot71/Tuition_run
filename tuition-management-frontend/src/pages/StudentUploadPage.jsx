@@ -4,6 +4,8 @@ import { useNavigate } from 'react-router-dom';
 import { api } from '../api/client.js';
 import ErrorBanner from '../components/ErrorBanner.jsx';
 
+const MAX_FILE_BYTES = 10 * 1024 * 1024;
+
 export default function StudentUploadPage() {
   const navigate = useNavigate();
   const [title, setTitle] = useState('');
@@ -11,7 +13,32 @@ export default function StudentUploadPage() {
   const [file, setFile] = useState(null);
   const [error, setError] = useState(null);
   const [isUploading, setUploading] = useState(false);
+  const [uploadPercent, setUploadPercent] = useState(0);
   const [isDragging, setDragging] = useState(false);
+
+  function selectFile(nextFile) {
+    setError(null);
+    if (!nextFile) {
+      setFile(null);
+      return;
+    }
+    if (!nextFile.name.toLowerCase().endsWith('.pdf')) {
+      setError(new Error('Only PDF files (.pdf) are allowed.'));
+      setFile(null);
+      return;
+    }
+    if (nextFile.size === 0) {
+      setError(new Error('Selected PDF file is empty.'));
+      setFile(null);
+      return;
+    }
+    if (nextFile.size > MAX_FILE_BYTES) {
+      setError(new Error('File size exceeds the 10 MB limit.'));
+      setFile(null);
+      return;
+    }
+    setFile(nextFile);
+  }
 
   async function handleSubmit(event) {
     event.preventDefault();
@@ -28,11 +55,14 @@ export default function StudentUploadPage() {
     formData.append('file', file);
 
     setUploading(true);
+    setUploadPercent(0);
     try {
-      const submission = await api.uploadSubmission(formData);
+      const submission = await api.uploadSubmissionWithProgress(formData, setUploadPercent);
+      window.dispatchEvent(new Event('tuition:notifications-updated'));
       navigate(`/submissions/${submission.id}`, { state: { submission } });
     } catch (requestError) {
       setError(requestError);
+      setUploadPercent(0);
     } finally {
       setUploading(false);
     }
@@ -41,8 +71,7 @@ export default function StudentUploadPage() {
   function handleDrop(event) {
     event.preventDefault();
     setDragging(false);
-    const nextFile = event.dataTransfer.files?.[0];
-    if (nextFile) setFile(nextFile);
+    selectFile(event.dataTransfer.files?.[0] ?? null);
   }
 
   return (
@@ -50,7 +79,7 @@ export default function StudentUploadPage() {
       <header className="page-header">
         <div>
           <h1>Upload Submission</h1>
-          <p>Send homework, exam work, or punishment writing as a PDF.</p>
+          <p>Send homework, exam work, or punishment writing as a PDF (up to 10 MB).</p>
         </div>
       </header>
 
@@ -85,10 +114,10 @@ export default function StudentUploadPage() {
           >
             <FileText size={28} aria-hidden="true" />
             <strong>{file ? file.name : 'Drop your PDF here'}</strong>
-            <p>{file ? `${Math.round(file.size / 1024)} KB selected` : 'or choose a file from your device'}</p>
+            <p>{file ? `${Math.max(1, Math.round(file.size / 1024))} KB selected` : 'or choose a file from your device'}</p>
             <input
               accept="application/pdf,.pdf"
-              onChange={(event) => setFile(event.target.files?.[0] ?? null)}
+              onChange={(event) => selectFile(event.target.files?.[0] ?? null)}
               required
               type="file"
             />
@@ -96,15 +125,17 @@ export default function StudentUploadPage() {
         </label>
 
         {isUploading ? (
-          <div className="upload-progress" aria-live="polite">
-            <span />
-            <strong>Uploading file</strong>
+          <div className="upload-progress-bar" aria-live="polite" role="progressbar" aria-valuenow={uploadPercent} aria-valuemin="0" aria-valuemax="100">
+            <div className="upload-progress-track">
+              <div className="upload-progress-fill" style={{ width: `${uploadPercent}%` }} />
+            </div>
+            <strong>{uploadPercent < 100 ? `Uploading ${uploadPercent}%` : 'Processing PDF...'}</strong>
           </div>
         ) : null}
 
         <button className="primary-button" disabled={isUploading} type="submit">
           <Upload size={18} aria-hidden="true" />
-          <span>{isUploading ? 'Uploading' : 'Upload'}</span>
+          <span>{isUploading ? 'Uploading' : error ? 'Retry upload' : 'Upload'}</span>
         </button>
       </form>
     </section>
