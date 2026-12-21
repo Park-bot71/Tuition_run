@@ -24,6 +24,40 @@ spring:
     locations: classpath:db/migration
     baseline-on-migrate: ${FLYWAY_BASELINE_ON_MIGRATE:false}
 
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+      timeout: ${REDIS_TIMEOUT:1500ms}
+
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    producer:
+      acks: all
+      retries: 3
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+    consumer:
+      auto-offset-reset: earliest
+      enable-auto-commit: false
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+    listener:
+      ack-mode: manual_immediate
+
+  mail:
+    host: ${MAIL_HOST:localhost}
+    port: ${MAIL_PORT:1025}
+    username: ${MAIL_USERNAME:}
+    password: ${MAIL_PASSWORD:}
+    properties:
+      mail:
+        smtp:
+          auth: ${MAIL_SMTP_AUTH:false}
+          starttls:
+            enable: ${MAIL_SMTP_STARTTLS:false}
+
   servlet:
     multipart:
       max-file-size: ${MAX_FILE_SIZE:10MB}
@@ -72,6 +106,25 @@ app:
     enabled: ${APP_SEED_ENABLED:false}
   cleanup:
     run-once: ${APP_CLEANUP_RUN_ONCE:false}
+  cache:
+    backend: ${APP_CACHE_BACKEND:redis}
+  kafka:
+    enabled: ${APP_KAFKA_ENABLED:false}
+    topics:
+      domain-events: ${KAFKA_DOMAIN_EVENTS_TOPIC:tuition.domain.events}
+      domain-events-dlt: ${KAFKA_DOMAIN_EVENTS_DLT_TOPIC:tuition.domain.events.dlt}
+      partitions: ${KAFKA_TOPIC_PARTITIONS:6}
+      dlt-partitions: ${KAFKA_DLT_TOPIC_PARTITIONS:3}
+      replication-factor: ${KAFKA_TOPIC_REPLICATION_FACTOR:1}
+    consumer:
+      notification-concurrency: ${KAFKA_NOTIFICATION_CONCURRENCY:3}
+      audit-concurrency: ${KAFKA_AUDIT_CONCURRENCY:2}
+  outbox:
+    poll-interval-ms: ${OUTBOX_POLL_INTERVAL_MS:500}
+    batch-size: ${OUTBOX_BATCH_SIZE:100}
+  mail:
+    enabled: ${APP_MAIL_ENABLED:false}
+    from: ${APP_MAIL_FROM:noreply@tuitiondesk.local}
 
 storage:
   provider: ${STORAGE_PROVIDER:minio}
@@ -120,6 +173,12 @@ security:
 app:
   seed:
     enabled: ${APP_SEED_ENABLED:true}
+  cache:
+    backend: ${APP_CACHE_BACKEND:simple}
+  kafka:
+    enabled: ${APP_KAFKA_ENABLED:false}
+  mail:
+    enabled: ${APP_MAIL_ENABLED:false}
 
 storage:
   provider: ${STORAGE_PROVIDER:minio}
@@ -153,6 +212,12 @@ spring:
 app:
   seed:
     enabled: ${APP_SEED_ENABLED:true}
+  cache:
+    backend: ${APP_CACHE_BACKEND:redis}
+  kafka:
+    enabled: ${APP_KAFKA_ENABLED:true}
+  mail:
+    enabled: ${APP_MAIL_ENABLED:true}
 
 storage:
   provider: ${STORAGE_PROVIDER:minio}
@@ -183,6 +248,12 @@ spring:
 app:
   seed:
     enabled: false
+  cache:
+    backend: ${APP_CACHE_BACKEND:redis}
+  kafka:
+    enabled: ${APP_KAFKA_ENABLED:true}
+  mail:
+    enabled: ${APP_MAIL_ENABLED:true}
 
 storage:
   provider: ${STORAGE_PROVIDER:r2}

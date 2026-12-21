@@ -1,10 +1,12 @@
 package com.tuitionmanagement.app.service.impl;
 
+import com.tuitionmanagement.app.cache.CacheInvalidationService;
 import com.tuitionmanagement.app.domain.entity.Remark;
 import com.tuitionmanagement.app.domain.entity.Submission;
 import com.tuitionmanagement.app.domain.entity.TeacherResponseFile;
 import com.tuitionmanagement.app.domain.entity.User;
 import com.tuitionmanagement.app.domain.enums.ClassLevel;
+import com.tuitionmanagement.app.domain.enums.DomainEventType;
 import com.tuitionmanagement.app.domain.enums.RoleName;
 import com.tuitionmanagement.app.domain.enums.SubmissionStatus;
 import com.tuitionmanagement.app.domain.enums.SubmissionType;
@@ -17,6 +19,7 @@ import com.tuitionmanagement.app.dto.review.SubmissionDetailResponse;
 import com.tuitionmanagement.app.dto.review.SubmissionRemarkResponse;
 import com.tuitionmanagement.app.dto.review.TeacherResponseFileResponse;
 import com.tuitionmanagement.app.dto.review.TeacherSubmissionSummaryResponse;
+import com.tuitionmanagement.app.event.OutboxEventPublisher;
 import com.tuitionmanagement.app.exception.BadRequestException;
 import com.tuitionmanagement.app.exception.ResourceNotFoundException;
 import com.tuitionmanagement.app.repository.RemarkRepository;
@@ -40,6 +43,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 @Service
 @RequiredArgsConstructor
@@ -51,6 +55,8 @@ public class TeacherReviewServiceImpl implements TeacherReviewService {
     private final TeacherResponseFileRepository responseFileRepository;
     private final UserRepository userRepository;
     private final StorageService storageService;
+    private final CacheInvalidationService cacheInvalidationService;
+    private final OutboxEventPublisher outboxEventPublisher;
     private final Clock clock;
 
     @Override
@@ -99,7 +105,28 @@ public class TeacherReviewServiceImpl implements TeacherReviewService {
         remark.setTeacher(teacher);
         remark.setMessage(request.message().trim());
 
-        return SubmissionRemarkResponse.from(remarkRepository.save(remark));
+        Remark saved = remarkRepository.save(remark);
+        cacheInvalidationService.evictAfterReviewMutation(
+                submission.getStudent().getId(),
+                submission.getSchoolClass().getClassLevel()
+        );
+        outboxEventPublisher.publish(
+                DomainEventType.RemarkAdded,
+                "Submission",
+                String.valueOf(submission.getId()),
+                "submission:" + submission.getId(),
+                Map.of(
+                        "submissionId", submission.getId(),
+                        "remarkId", saved.getId(),
+                        "studentId", submission.getStudent().getId(),
+                        "teacherId", teacher.getId(),
+                        "actorUserId", teacher.getId(),
+                        "teacherName", teacher.getFullName(),
+                        "title", submission.getTitle(),
+                        "message", saved.getMessage()
+                )
+        );
+        return SubmissionRemarkResponse.from(saved);
     }
 
     @Override
@@ -110,7 +137,25 @@ public class TeacherReviewServiceImpl implements TeacherReviewService {
         submission.setStatus(SubmissionStatus.GRADED);
         submission.setReviewedAt(Instant.now(clock));
 
-        return buildDetailResponse(submissionRepository.save(submission));
+        Submission saved = submissionRepository.save(submission);
+        cacheInvalidationService.evictAfterReviewMutation(
+                saved.getStudent().getId(),
+                saved.getSchoolClass().getClassLevel()
+        );
+        outboxEventPublisher.publish(
+                DomainEventType.SubmissionGraded,
+                "Submission",
+                String.valueOf(saved.getId()),
+                "submission:" + saved.getId(),
+                Map.of(
+                        "submissionId", saved.getId(),
+                        "studentId", saved.getStudent().getId(),
+                        "classLevel", saved.getSchoolClass().getClassLevel().name(),
+                        "title", saved.getTitle(),
+                        "grade", saved.getGrade()
+                )
+        );
+        return buildDetailResponse(saved);
     }
 
     @Override
@@ -152,7 +197,12 @@ public class TeacherReviewServiceImpl implements TeacherReviewService {
         }
         submission.setReviewedAt(Instant.now(clock));
 
-        return buildDetailResponse(submissionRepository.save(submission));
+        Submission saved = submissionRepository.save(submission);
+        cacheInvalidationService.evictAfterReviewMutation(
+                saved.getStudent().getId(),
+                saved.getSchoolClass().getClassLevel()
+        );
+        return buildDetailResponse(saved);
     }
 
     private SubmissionDetailResponse buildDetailResponse(Submission submission) {

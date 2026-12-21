@@ -1,5 +1,6 @@
 package com.tuitionmanagement.app.service;
 
+import com.tuitionmanagement.app.cache.CacheNames;
 import com.tuitionmanagement.app.domain.enums.ClassLevel;
 import com.tuitionmanagement.app.domain.enums.RoleName;
 import com.tuitionmanagement.app.domain.enums.SubmissionStatus;
@@ -11,6 +12,7 @@ import com.tuitionmanagement.app.repository.SubmissionRepository;
 import com.tuitionmanagement.app.repository.SubmissionStatusCountView;
 import com.tuitionmanagement.app.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -26,6 +28,7 @@ public class TeacherDashboardService {
     private final UserRepository userRepository;
     private final SubmissionRepository submissionRepository;
 
+    @Cacheable(cacheNames = CacheNames.TEACHER_DASHBOARD_STATS, key = "'global'")
     @Transactional(readOnly = true)
     public DashboardStatsResponse getDashboardStats() {
         Map<ClassLevel, Long> studentCounts = new EnumMap<>(ClassLevel.class);
@@ -100,6 +103,7 @@ public class TeacherDashboardService {
         );
     }
 
+    @Cacheable(cacheNames = CacheNames.TEACHER_CLASS_STATS, key = "#classLevel.name()")
     @Transactional(readOnly = true)
     public ClassStatsResponse getClassStats(ClassLevel classLevel) {
         MutableClassStats stats = new MutableClassStats(classLevel);

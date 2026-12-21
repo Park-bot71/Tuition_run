@@ -1,9 +1,12 @@
 package com.tuitionmanagement.app.service.impl;
 
+import com.tuitionmanagement.app.cache.CacheInvalidationService;
+import com.tuitionmanagement.app.cache.CacheNames;
 import com.tuitionmanagement.app.domain.entity.Remark;
 import com.tuitionmanagement.app.domain.entity.Submission;
 import com.tuitionmanagement.app.domain.entity.TeacherResponseFile;
 import com.tuitionmanagement.app.domain.entity.User;
+import com.tuitionmanagement.app.domain.enums.DomainEventType;
 import com.tuitionmanagement.app.domain.enums.RoleName;
 import com.tuitionmanagement.app.domain.enums.SubmissionStatus;
 import com.tuitionmanagement.app.domain.enums.SubmissionType;
@@ -11,6 +14,7 @@ import com.tuitionmanagement.app.dto.StoredFileMetadata;
 import com.tuitionmanagement.app.dto.common.PageResponse;
 import com.tuitionmanagement.app.dto.submission.SubmissionResponse;
 import com.tuitionmanagement.app.dto.submission.SubmissionUploadRequest;
+import com.tuitionmanagement.app.event.OutboxEventPublisher;
 import com.tuitionmanagement.app.exception.BadRequestException;
 import com.tuitionmanagement.app.exception.ResourceNotFoundException;
 import com.tuitionmanagement.app.repository.RemarkRepository;
@@ -45,6 +49,8 @@ public class SubmissionServiceImpl implements SubmissionService {
     private final RemarkRepository remarkRepository;
     private final TeacherResponseFileRepository responseFileRepository;
     private final StorageService storageService;
+    private final CacheInvalidationService cacheInvalidationService;
+    private final OutboxEventPublisher outboxEventPublisher;
 
     @Override
     @Transactional
@@ -82,6 +88,22 @@ public class SubmissionServiceImpl implements SubmissionService {
         submission.setFileSizeBytes(storedFile.fileSizeBytes());
 
         Submission saved = submissionRepository.save(submission);
+        cacheInvalidationService.evictAfterSubmissionMutation(student.getId(), student.getSchoolClass().getClassLevel());
+        outboxEventPublisher.publish(
+                DomainEventType.SubmissionCreated,
+                "Submission",
+                String.valueOf(saved.getId()),
+                "submission:" + saved.getId(),
+                Map.of(
+                        "submissionId", saved.getId(),
+                        "studentId", student.getId(),
+                        "studentName", student.getFullName(),
+                        "actorUserId", student.getId(),
+                        "classLevel", student.getSchoolClass().getClassLevel().name(),
+                        "submissionType", saved.getType().name(),
+                        "title", saved.getTitle()
+                )
+        );
         return SubmissionResponse.from(saved, List.of(), List.of());
     }
 

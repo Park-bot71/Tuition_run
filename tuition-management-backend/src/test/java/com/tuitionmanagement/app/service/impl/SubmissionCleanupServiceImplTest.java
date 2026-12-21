@@ -4,6 +4,7 @@ import com.tuitionmanagement.app.cleanup.SubmissionRetentionPolicy;
 import com.tuitionmanagement.app.domain.entity.CleanupJobRun;
 import com.tuitionmanagement.app.domain.entity.Submission;
 import com.tuitionmanagement.app.domain.enums.StorageProviderType;
+import com.tuitionmanagement.app.event.OutboxEventPublisher;
 import com.tuitionmanagement.app.exception.FileStorageException;
 import com.tuitionmanagement.app.repository.CleanupJobRunRepository;
 import com.tuitionmanagement.app.repository.SubmissionRepository;
@@ -52,7 +53,7 @@ class SubmissionCleanupServiceImplTest {
         SubmissionCleanupServiceImpl service = new SubmissionCleanupServiceImpl(
                 submissionRepo, responseRepo, runRepo, storage, orphanService,
                 new SubmissionRetentionPolicy(Duration.ofDays(10)), lockService,
-                inlineTxTemplate(), new SimpleMeterRegistry(), CLOCK
+                inlineTxTemplate(), mock(OutboxEventPublisher.class), new SimpleMeterRegistry(), CLOCK
         );
 
         assertThat(service.cleanupEligibleSubmissions("SCHEDULED")).isZero();
@@ -94,7 +95,7 @@ class SubmissionCleanupServiceImplTest {
         SubmissionCleanupServiceImpl service = new SubmissionCleanupServiceImpl(
                 submissionRepo, responseRepo, runRepo, storage, orphanService,
                 new SubmissionRetentionPolicy(Duration.ofDays(10)), lockService,
-                inlineTxTemplate(), new SimpleMeterRegistry(), CLOCK
+                inlineTxTemplate(), mock(OutboxEventPublisher.class), new SimpleMeterRegistry(), CLOCK
         );
 
         int expired = service.cleanupEligibleSubmissions("CRONJOB");

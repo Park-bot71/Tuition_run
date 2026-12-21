@@ -1,5 +1,6 @@
 package com.tuitionmanagement.app.service;
 
+import com.tuitionmanagement.app.cache.CacheNames;
 import com.tuitionmanagement.app.cleanup.SubmissionRetentionPolicy;
 import com.tuitionmanagement.app.domain.entity.User;
 import com.tuitionmanagement.app.domain.enums.RoleName;
@@ -10,6 +11,7 @@ import com.tuitionmanagement.app.repository.RemarkRepository;
 import com.tuitionmanagement.app.repository.SubmissionRepository;
 import com.tuitionmanagement.app.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -26,6 +28,7 @@ public class StudentDashboardService {
     private final SubmissionRetentionPolicy retentionPolicy;
     private final Clock clock;
 
+    @Cacheable(cacheNames = CacheNames.STUDENT_DASHBOARD_SUMMARY, key = "#studentId")
     @Transactional(readOnly = true)
     public StudentDashboardSummaryResponse getStudentSummary(Long studentId) {
         User student = userRepository.findByIdAndRole(studentId, RoleName.STUDENT)

@@ -4,7 +4,9 @@ import com.tuitionmanagement.app.cleanup.SubmissionRetentionPolicy;
 import com.tuitionmanagement.app.domain.entity.CleanupJobRun;
 import com.tuitionmanagement.app.domain.entity.Submission;
 import com.tuitionmanagement.app.domain.entity.TeacherResponseFile;
+import com.tuitionmanagement.app.domain.enums.DomainEventType;
 import com.tuitionmanagement.app.domain.enums.StorageProviderType;
+import com.tuitionmanagement.app.event.OutboxEventPublisher;
 import com.tuitionmanagement.app.repository.CleanupJobRunRepository;
 import com.tuitionmanagement.app.repository.SubmissionRepository;
 import com.tuitionmanagement.app.repository.TeacherResponseFileRepository;
@@ -23,6 +25,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 
 @Service
 @RequiredArgsConstructor
@@ -39,6 +42,7 @@ public class SubmissionCleanupServiceImpl implements SubmissionCleanupService {
     private final SubmissionRetentionPolicy retentionPolicy;
     private final DistributedLockService distributedLockService;
     private final TransactionTemplate transactionTemplate;
+    private final OutboxEventPublisher outboxEventPublisher;
     private final MeterRegistry meterRegistry;
     private final Clock clock;
 
@@ -171,6 +175,19 @@ public class SubmissionCleanupServiceImpl implements SubmissionCleanupService {
         boolean expired = Boolean.TRUE.equals(transactionTemplate.execute(status -> {
             int expiredResponses = responseFileRepository.expireFilesBySubmissionId(submissionId, now);
             int expiredSubmissions = submissionRepository.expireFileById(submissionId, now);
+            if (expiredSubmissions > 0 && submission.getStudent() != null) {
+                outboxEventPublisher.publish(
+                        DomainEventType.FileDeleted,
+                        "Submission",
+                        String.valueOf(submissionId),
+                        "submission:" + submissionId,
+                        Map.of(
+                                "submissionId", submissionId,
+                                "studentId", submission.getStudent().getId(),
+                                "title", submission.getTitle() == null ? "Submission" : submission.getTitle()
+                        )
+                );
+            }
             log.info(
                     "Retention cleanup preserved academic record for submissionId={}; expiredResponses={}, expiredSubmissions={}",
                     submissionId,
