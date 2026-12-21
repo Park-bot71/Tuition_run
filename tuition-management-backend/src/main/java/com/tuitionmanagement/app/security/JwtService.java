@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.env.Environment;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.stereotype.Service;
 
@@ -11,7 +12,9 @@ import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -20,6 +23,9 @@ import java.util.Map;
 public class JwtService {
 
     private static final String HMAC_ALGORITHM = "HmacSHA256";
+    private static final String EXPECTED_ALG = "HS256";
+    private static final int MIN_SECRET_BYTES = 32;
+    private static final String INSECURE_DEFAULT_SECRET = "change-me-in-production";
     private static final TypeReference<Map<String, Object>> CLAIMS_TYPE = new TypeReference<>() {
     };
 
@@ -30,8 +36,26 @@ public class JwtService {
     public JwtService(
             ObjectMapper objectMapper,
             @Value("${security.jwt.secret}") String secret,
-            @Value("${security.jwt.expiration-minutes}") long expirationMinutes
+            @Value("${security.jwt.expiration-minutes}") long expirationMinutes,
+            Environment environment
     ) {
+        if (secret == null || secret.isBlank()) {
+            throw new IllegalStateException("security.jwt.secret must be configured");
+        }
+        boolean isProd = environment != null && Arrays.asList(environment.getActiveProfiles()).contains("prod");
+        if (INSECURE_DEFAULT_SECRET.equals(secret.trim())) {
+            throw new IllegalStateException("Insecure default JWT secret is not allowed");
+        }
+        if (secret.getBytes(StandardCharsets.UTF_8).length < MIN_SECRET_BYTES) {
+            if (isProd) {
+                throw new IllegalStateException("JWT secret must be at least 32 bytes in prod profile");
+            }
+            throw new IllegalStateException("JWT secret must be at least 32 bytes long");
+        }
+        if (expirationMinutes <= 0) {
+            throw new IllegalStateException("JWT expiration minutes must be positive");
+        }
+
         this.objectMapper = objectMapper;
         this.secret = secret;
         this.expirationMinutes = expirationMinutes;
@@ -42,7 +66,7 @@ public class JwtService {
         Instant expiresAt = now.plusSeconds(expirationMinutes * 60);
 
         Map<String, Object> header = new LinkedHashMap<>();
-        header.put("alg", "HS256");
+        header.put("alg", EXPECTED_ALG);
         header.put("typ", "JWT");
 
         Map<String, Object> payload = new LinkedHashMap<>();
@@ -60,7 +84,12 @@ public class JwtService {
     }
 
     public String extractUsername(String token) {
-        return getClaims(token).get("sub").toString();
+        Map<String, Object> claims = verifyAndParseClaims(token);
+        Object subject = claims.get("sub");
+        if (subject == null || subject.toString().isBlank()) {
+            throw new IllegalArgumentException("JWT subject is missing");
+        }
+        return subject.toString();
     }
 
     public long getExpirationMinutes() {
@@ -68,35 +97,66 @@ public class JwtService {
     }
 
     public boolean isTokenValid(String token, UserDetails userDetails) {
-        String username = extractUsername(token);
-        return username.equals(userDetails.getUsername()) && !isExpired(token) && hasValidSignature(token);
+        if (userDetails == null
+                || !userDetails.isEnabled()
+                || !userDetails.isAccountNonLocked()
+                || !userDetails.isAccountNonExpired()
+                || !userDetails.isCredentialsNonExpired()) {
+            return false;
+        }
+        try {
+            Map<String, Object> claims = verifyAndParseClaims(token);
+            Object subject = claims.get("sub");
+            if (subject == null || !subject.toString().equals(userDetails.getUsername())) {
+                return false;
+            }
+            return !isExpired(claims);
+        } catch (IllegalArgumentException exception) {
+            return false;
+        }
     }
 
-    private boolean isExpired(String token) {
-        Object exp = getClaims(token).get("exp");
+    private Map<String, Object> verifyAndParseClaims(String token) {
+        String[] parts = splitToken(token);
+        String unsignedToken = parts[0] + "." + parts[1];
+        String expectedSignature = sign(unsignedToken);
+        if (!MessageDigest.isEqual(
+                expectedSignature.getBytes(StandardCharsets.UTF_8),
+                parts[2].getBytes(StandardCharsets.UTF_8)
+        )) {
+            throw new IllegalArgumentException("Invalid JWT signature");
+        }
+
+        Map<String, Object> header = decodeJson(parts[0], "Invalid JWT header");
+        if (!EXPECTED_ALG.equals(header.get("alg"))) {
+            throw new IllegalArgumentException("Unsupported JWT algorithm");
+        }
+
+        return decodeJson(parts[1], "Invalid JWT payload");
+    }
+
+    private boolean isExpired(Map<String, Object> claims) {
+        Object exp = claims.get("exp");
+        if (exp == null) {
+            return true;
+        }
         long expiresAt = Long.parseLong(exp.toString());
         return Instant.now().getEpochSecond() >= expiresAt;
     }
 
-    private boolean hasValidSignature(String token) {
-        String[] parts = splitToken(token);
-        String unsignedToken = parts[0] + "." + parts[1];
-        String expectedSignature = sign(unsignedToken);
-        return MessageDigestTimingSafe.equals(expectedSignature, parts[2]);
-    }
-
-    private Map<String, Object> getClaims(String token) {
-        String[] parts = splitToken(token);
-
+    private Map<String, Object> decodeJson(String base64Url, String errorMessage) {
         try {
-            byte[] payload = Base64.getUrlDecoder().decode(parts[1]);
-            return objectMapper.readValue(payload, CLAIMS_TYPE);
+            byte[] decoded = Base64.getUrlDecoder().decode(base64Url);
+            return objectMapper.readValue(decoded, CLAIMS_TYPE);
         } catch (IllegalArgumentException | IOException exception) {
-            throw new IllegalArgumentException("Invalid JWT payload", exception);
+            throw new IllegalArgumentException(errorMessage, exception);
         }
     }
 
     private String[] splitToken(String token) {
+        if (token == null || token.isBlank()) {
+            throw new IllegalArgumentException("Empty JWT token");
+        }
         String[] parts = token.split("\\.");
         if (parts.length != 3) {
             throw new IllegalArgumentException("Invalid JWT format");
@@ -122,18 +182,6 @@ public class JwtService {
             return Base64.getUrlEncoder().withoutPadding().encodeToString(mac.doFinal(value.getBytes(StandardCharsets.UTF_8)));
         } catch (Exception exception) {
             throw new IllegalStateException("Unable to sign JWT", exception);
-        }
-    }
-
-    private static final class MessageDigestTimingSafe {
-
-        private MessageDigestTimingSafe() {
-        }
-
-        static boolean equals(String first, String second) {
-            byte[] firstBytes = first.getBytes(StandardCharsets.UTF_8);
-            byte[] secondBytes = second.getBytes(StandardCharsets.UTF_8);
-            return java.security.MessageDigest.isEqual(firstBytes, secondBytes);
         }
     }
 }

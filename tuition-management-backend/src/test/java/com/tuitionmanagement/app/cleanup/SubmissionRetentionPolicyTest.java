@@ -66,6 +66,15 @@ class SubmissionRetentionPolicyTest {
     }
 
     @Test
+    void isNotEligibleAfterFileAlreadyExpired() {
+        Submission submission = new Submission();
+        submission.setReviewedAt(NOW.minus(Duration.ofDays(20)));
+        submission.setFileDeletedAt(NOW.minus(Duration.ofDays(1)));
+
+        assertThat(policy.isEligibleForDeletion(submission, NOW)).isFalse();
+    }
+
+    @Test
     void rejectsNonPositiveRetentionPeriod() {
         assertThatThrownBy(() -> new SubmissionRetentionPolicy(Duration.ZERO))
                 .isInstanceOf(IllegalArgumentException.class)

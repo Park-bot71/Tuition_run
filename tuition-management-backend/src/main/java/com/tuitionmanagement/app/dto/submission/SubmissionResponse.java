@@ -1,7 +1,10 @@
 package com.tuitionmanagement.app.dto.submission;
 
+import com.tuitionmanagement.app.domain.entity.Remark;
 import com.tuitionmanagement.app.domain.entity.Submission;
+import com.tuitionmanagement.app.domain.entity.TeacherResponseFile;
 import com.tuitionmanagement.app.domain.enums.ClassLevel;
+import com.tuitionmanagement.app.domain.enums.StorageProviderType;
 import com.tuitionmanagement.app.domain.enums.SubmissionStatus;
 import com.tuitionmanagement.app.domain.enums.SubmissionType;
 import com.tuitionmanagement.app.dto.review.TeacherResponseFileResponse;
@@ -24,19 +27,20 @@ public record SubmissionResponse(
         Instant submittedAt,
         Instant reviewedAt,
         List<RemarkResponse> remarks,
-        List<TeacherResponseFileResponse> responseFiles
+        List<TeacherResponseFileResponse> responseFiles,
+        StorageProviderType storageProvider,
+        boolean fileExpired
 ) {
 
     public static SubmissionResponse from(Submission submission) {
-        List<RemarkResponse> remarks = submission.getRemarks()
-                .stream()
-                .map(RemarkResponse::from)
-                .toList();
-        List<TeacherResponseFileResponse> responseFiles = submission.getTeacherResponseFiles()
-                .stream()
-                .map(TeacherResponseFileResponse::from)
-                .toList();
+        return from(submission, submission.getRemarks(), submission.getTeacherResponseFiles());
+    }
 
+    public static SubmissionResponse from(
+            Submission submission,
+            List<Remark> remarks,
+            List<TeacherResponseFile> responseFiles
+    ) {
         return new SubmissionResponse(
                 submission.getId(),
                 submission.getTitle(),
@@ -51,8 +55,10 @@ public record SubmissionResponse(
                 submission.getGrade(),
                 submission.getSubmittedAt(),
                 submission.getReviewedAt(),
-                remarks,
-                responseFiles
+                remarks.stream().map(RemarkResponse::from).toList(),
+                responseFiles.stream().map(TeacherResponseFileResponse::from).toList(),
+                submission.getStorageProvider(),
+                submission.getFileDeletedAt() != null
         );
     }
 }

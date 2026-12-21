@@ -1,6 +1,7 @@
 package com.tuitionmanagement.app.dto.review;
 
 import com.tuitionmanagement.app.domain.entity.TeacherResponseFile;
+import com.tuitionmanagement.app.domain.enums.StorageProviderType;
 
 import java.time.Instant;
 
@@ -12,7 +13,9 @@ public record TeacherResponseFileResponse(
         String contentType,
         Long fileSizeBytes,
         String teacherName,
-        Instant uploadedAt
+        Instant uploadedAt,
+        StorageProviderType storageProvider,
+        boolean fileExpired
 ) {
 
     public static TeacherResponseFileResponse from(TeacherResponseFile responseFile) {
@@ -24,7 +27,9 @@ public record TeacherResponseFileResponse(
                 responseFile.getContentType(),
                 responseFile.getFileSizeBytes(),
                 responseFile.getTeacher().getFullName(),
-                responseFile.getCreatedAt()
+                responseFile.getCreatedAt(),
+                responseFile.getStorageProvider(),
+                responseFile.getFileDeletedAt() != null
         );
     }
 }

@@ -2,6 +2,7 @@ package com.tuitionmanagement.app.dto.review;
 
 import com.tuitionmanagement.app.domain.entity.Submission;
 import com.tuitionmanagement.app.domain.enums.ClassLevel;
+import com.tuitionmanagement.app.domain.enums.StorageProviderType;
 import com.tuitionmanagement.app.domain.enums.SubmissionStatus;
 import com.tuitionmanagement.app.domain.enums.SubmissionType;
 
@@ -18,7 +19,9 @@ public record TeacherSubmissionSummaryResponse(
         Long studentId,
         String studentName,
         ClassLevel classLevel,
-        String fileUrl
+        String fileUrl,
+        StorageProviderType storageProvider,
+        boolean fileExpired
 ) {
 
     public static TeacherSubmissionSummaryResponse from(Submission submission) {
@@ -33,7 +36,9 @@ public record TeacherSubmissionSummaryResponse(
                 submission.getStudent().getId(),
                 submission.getStudent().getFullName(),
                 submission.getSchoolClass().getClassLevel(),
-                submission.getFileUrl()
+                submission.getFileUrl(),
+                submission.getStorageProvider(),
+                submission.getFileDeletedAt() != null
         );
     }
 }

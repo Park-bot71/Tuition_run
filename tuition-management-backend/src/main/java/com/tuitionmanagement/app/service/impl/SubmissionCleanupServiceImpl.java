@@ -1,19 +1,26 @@
 package com.tuitionmanagement.app.service.impl;
 
 import com.tuitionmanagement.app.cleanup.SubmissionRetentionPolicy;
+import com.tuitionmanagement.app.domain.entity.CleanupJobRun;
 import com.tuitionmanagement.app.domain.entity.Submission;
 import com.tuitionmanagement.app.domain.entity.TeacherResponseFile;
-import com.tuitionmanagement.app.repository.RemarkRepository;
+import com.tuitionmanagement.app.domain.enums.StorageProviderType;
+import com.tuitionmanagement.app.repository.CleanupJobRunRepository;
 import com.tuitionmanagement.app.repository.SubmissionRepository;
 import com.tuitionmanagement.app.repository.TeacherResponseFileRepository;
+import com.tuitionmanagement.app.service.DistributedLockService;
+import com.tuitionmanagement.app.service.StorageOrphanCleanupService;
 import com.tuitionmanagement.app.service.StorageService;
 import com.tuitionmanagement.app.service.SubmissionCleanupService;
+import io.micrometer.core.instrument.MeterRegistry;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 
@@ -22,119 +29,180 @@ import java.util.List;
 @Slf4j
 public class SubmissionCleanupServiceImpl implements SubmissionCleanupService {
 
+    public static final String CLEANUP_LOCK_NAME = "submission-retention-cleanup";
+
     private final SubmissionRepository submissionRepository;
-    private final RemarkRepository remarkRepository;
     private final TeacherResponseFileRepository responseFileRepository;
+    private final CleanupJobRunRepository cleanupJobRunRepository;
     private final StorageService storageService;
+    private final StorageOrphanCleanupService orphanCleanupService;
     private final SubmissionRetentionPolicy retentionPolicy;
+    private final DistributedLockService distributedLockService;
     private final TransactionTemplate transactionTemplate;
+    private final MeterRegistry meterRegistry;
     private final Clock clock;
+
+    @Value("${cleanup.submissions.lock-lease-seconds:600}")
+    private long lockLeaseSeconds;
 
     @Override
     public int cleanupEligibleSubmissions() {
-        Instant now = Instant.now(clock);
-        Instant cutoff = retentionPolicy.cutoff(now);
-        List<Submission> candidates = submissionRepository.findOldReviewedOrUsedSubmissions(cutoff);
-
-        log.info(
-                "Found {} submissions eligible for cleanup; cutoff={}",
-                candidates.size(),
-                cutoff
-        );
-
-        int deletedCount = 0;
-        for (Submission submission : candidates) {
-            if (cleanupSubmission(submission, now)) {
-                deletedCount++;
-            }
-        }
-
-        return deletedCount;
+        return cleanupEligibleSubmissions("SCHEDULED");
     }
 
-    private boolean cleanupSubmission(Submission submission, Instant deletedAt) {
-        Long submissionId = submission.getId();
-        log.info("Attempting cleanup for submissionId={}", submissionId);
+    public int cleanupEligibleSubmissions(String triggerMode) {
+        Duration lease = Duration.ofSeconds(Math.max(30, lockLeaseSeconds));
+        if (!distributedLockService.tryAcquire(CLEANUP_LOCK_NAME, lease)) {
+            log.info("Skipping submission cleanup because another instance holds lock={}", CLEANUP_LOCK_NAME);
+            meterRegistry.counter("tuition.cleanup.runs", "outcome", "skipped_locked").increment();
+            return 0;
+        }
 
-        if (!retentionPolicy.isEligibleForDeletion(submission, deletedAt)) {
-            log.info("Skipping cleanup for submissionId={} because it is no longer eligible", submissionId);
-            return false;
+        Instant startedAt = Instant.now(clock);
+        CleanupJobRun run = new CleanupJobRun();
+        run.setInstanceId(distributedLockService.getInstanceId());
+        run.setTriggerMode(triggerMode);
+        run.setStatus("RUNNING");
+        run.setStartedAt(startedAt);
+        run = cleanupJobRunRepository.save(run);
+
+        try {
+            Instant cutoff = retentionPolicy.cutoff(startedAt);
+            List<Submission> candidates = submissionRepository.findOldReviewedOrUsedSubmissions(cutoff);
+            run.setEligibleCount(candidates.size());
+
+            log.info("Found {} submissions eligible for file-retention cleanup; cutoff={}", candidates.size(), cutoff);
+
+            int expiredCount = 0;
+            int deletedFilesCount = 0;
+            int failedDeletesCount = 0;
+
+            for (Submission submission : candidates) {
+                CleanupResult result = expireSubmissionFiles(submission, startedAt);
+                if (result.expired()) {
+                    expiredCount++;
+                }
+                deletedFilesCount += result.deletedFiles();
+                failedDeletesCount += result.failedDeletes();
+            }
+
+            int orphansDeleted = 0;
+            try {
+                orphansDeleted = orphanCleanupService.cleanupOrphans();
+            } catch (RuntimeException exception) {
+                log.warn("Orphan file cleanup encountered an error (non-fatal)", exception);
+            }
+
+            run.setExpiredSubmissionsCount(expiredCount);
+            run.setDeletedFilesCount(deletedFilesCount);
+            run.setFailedDeletesCount(failedDeletesCount);
+            run.setOrphanFilesDeletedCount(orphansDeleted);
+            run.setStatus(failedDeletesCount == 0 ? "COMPLETED" : "COMPLETED_WITH_ERRORS");
+            run.setCompletedAt(Instant.now(clock));
+            cleanupJobRunRepository.save(run);
+
+            meterRegistry.counter("tuition.cleanup.runs", "outcome", run.getStatus().toLowerCase()).increment();
+            if (deletedFilesCount > 0) {
+                meterRegistry.counter("tuition.cleanup.files.deleted").increment(deletedFilesCount);
+            }
+            if (failedDeletesCount > 0) {
+                meterRegistry.counter("tuition.cleanup.failures").increment(failedDeletesCount);
+            }
+            if (orphansDeleted > 0) {
+                meterRegistry.counter("tuition.cleanup.orphans.deleted").increment(orphansDeleted);
+            }
+
+            return expiredCount;
+        } catch (RuntimeException exception) {
+            run.setStatus("FAILED");
+            run.setErrorMessage(truncate(exception.getMessage()));
+            run.setCompletedAt(Instant.now(clock));
+            cleanupJobRunRepository.save(run);
+            meterRegistry.counter("tuition.cleanup.runs", "outcome", "failed").increment();
+            meterRegistry.counter("tuition.cleanup.failures").increment();
+            throw exception;
+        } finally {
+            distributedLockService.release(CLEANUP_LOCK_NAME);
+        }
+    }
+
+    private CleanupResult expireSubmissionFiles(Submission submission, Instant now) {
+        Long submissionId = submission.getId();
+        if (!retentionPolicy.isEligibleForDeletion(submission, now)) {
+            return new CleanupResult(false, 0, 0);
         }
 
         List<TeacherResponseFile> responseFiles = responseFileRepository.findBySubmissionId(submissionId);
-        boolean allStorageDeletesSucceeded = true;
+        int deletedFiles = 0;
+        int failedDeletes = 0;
 
-        allStorageDeletesSucceeded &= deleteStoredFile(
-                submissionId,
-                "submission",
-                submission.getFileId()
-        );
+        if (submission.getFileId() != null && !submission.getFileId().isBlank()) {
+            if (deleteStoredFile(submissionId, "submission", submission.getStorageProvider(), submission.getFileId())) {
+                deletedFiles++;
+            } else {
+                failedDeletes++;
+            }
+        }
 
         for (TeacherResponseFile responseFile : responseFiles) {
-            allStorageDeletesSucceeded &= deleteStoredFile(
-                    submissionId,
-                    "teacherResponseFile:" + responseFile.getId(),
-                    responseFile.getFileId()
-            );
+            if (responseFile.getFileDeletedAt() == null
+                    && responseFile.getFileId() != null
+                    && !responseFile.getFileId().isBlank()) {
+                if (deleteStoredFile(
+                        submissionId,
+                        "teacherResponseFile:" + responseFile.getId(),
+                        responseFile.getStorageProvider(),
+                        responseFile.getFileId()
+                )) {
+                    deletedFiles++;
+                } else {
+                    failedDeletes++;
+                }
+            }
         }
 
-        if (!allStorageDeletesSucceeded) {
-            log.warn("Skipping database cleanup for submissionId={} because one or more storage deletes failed", submissionId);
-            return false;
+        if (failedDeletes > 0) {
+            log.warn("Skipping DB retention update for submissionId={} due to {} failed storage delete(s)", submissionId, failedDeletes);
+            return new CleanupResult(false, deletedFiles, failedDeletes);
         }
 
-        return Boolean.TRUE.equals(transactionTemplate.execute(status -> {
-            int deletedRemarks = remarkRepository.deleteBySubmissionIdForRetention(submissionId);
-            int deletedResponseFiles = responseFileRepository.deleteBySubmissionIdForRetention(submissionId);
-            int softDeletedSubmissions = submissionRepository.softDeleteById(submissionId, deletedAt);
-
+        // Preserve academic records (Submission row, grade, status, title, reviewedAt, and Remarks)
+        // Only clear binary storage references and mark file_deleted_at.
+        boolean expired = Boolean.TRUE.equals(transactionTemplate.execute(status -> {
+            int expiredResponses = responseFileRepository.expireFilesBySubmissionId(submissionId, now);
+            int expiredSubmissions = submissionRepository.expireFileById(submissionId, now);
             log.info(
-                    "Database cleanup complete for submissionId={}; deletedRemarks={}, deletedResponseFiles={}, softDeletedSubmissions={}",
+                    "Retention cleanup preserved academic record for submissionId={}; expiredResponses={}, expiredSubmissions={}",
                     submissionId,
-                    deletedRemarks,
-                    deletedResponseFiles,
-                    softDeletedSubmissions
+                    expiredResponses,
+                    expiredSubmissions
             );
-
-            return softDeletedSubmissions > 0;
+            return expiredSubmissions > 0;
         }));
+
+        return new CleanupResult(expired, deletedFiles, 0);
     }
 
-    private boolean deleteStoredFile(Long submissionId, String fileRole, String fileId) {
-        if (fileId == null || fileId.isBlank()) {
-            log.warn(
-                    "Skipping storage delete for submissionId={}, fileRole={} because fileId is missing",
-                    submissionId,
-                    fileRole
-            );
-            return true;
-        }
-
-        log.info(
-                "Attempting storage delete for submissionId={}, fileRole={}, fileId={}",
-                submissionId,
-                fileRole,
-                fileId
-        );
-
+    private boolean deleteStoredFile(Long submissionId, String fileRole, StorageProviderType provider, String fileId) {
         try {
-            storageService.deleteFile(fileId);
-            log.info(
-                    "Storage delete succeeded for submissionId={}, fileRole={}, fileId={}",
-                    submissionId,
-                    fileRole,
-                    fileId
-            );
+            storageService.deleteFile(provider, fileId);
+            log.info("Storage delete succeeded for submissionId={}, fileRole={}, provider={}, fileId={}",
+                    submissionId, fileRole, provider, fileId);
             return true;
         } catch (RuntimeException exception) {
-            log.error(
-                    "Storage delete failed for submissionId={}, fileRole={}, fileId={}",
-                    submissionId,
-                    fileRole,
-                    fileId,
-                    exception
-            );
+            log.error("Storage delete failed for submissionId={}, fileRole={}, provider={}, fileId={}",
+                    submissionId, fileRole, provider, fileId, exception);
             return false;
         }
+    }
+
+    private String truncate(String message) {
+        if (message == null) {
+            return "Unknown error";
+        }
+        return message.length() <= 1000 ? message : message.substring(0, 1000);
+    }
+
+    private record CleanupResult(boolean expired, int deletedFiles, int failedDeletes) {
     }
 }

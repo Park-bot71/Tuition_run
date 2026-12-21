@@ -1,5 +1,6 @@
 package com.tuitionmanagement.app.service;
 
+import com.tuitionmanagement.app.dto.common.PageResponse;
 import com.tuitionmanagement.app.dto.review.GradeRequest;
 import com.tuitionmanagement.app.dto.review.RemarkRequest;
 import com.tuitionmanagement.app.dto.review.ResponseFileUploadRequest;
@@ -13,6 +14,14 @@ import java.util.List;
 public interface TeacherReviewService {
 
     List<TeacherSubmissionSummaryResponse> listSubmissions(String classLevel, String type);
+
+    PageResponse<TeacherSubmissionSummaryResponse> listSubmissionsPaged(
+            String classLevel,
+            String type,
+            String status,
+            int page,
+            int size
+    );
 
     SubmissionDetailResponse getSubmissionDetail(Long submissionId);
 

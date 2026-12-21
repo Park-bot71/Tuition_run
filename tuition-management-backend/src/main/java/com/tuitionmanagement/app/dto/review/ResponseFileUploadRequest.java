@@ -1,5 +1,6 @@
 package com.tuitionmanagement.app.dto.review;
 
+import com.tuitionmanagement.app.validation.AllowedResponseFile;
 import com.tuitionmanagement.app.validation.MaxFileSize;
 import com.tuitionmanagement.app.validation.NonEmptyFile;
 import jakarta.validation.constraints.NotNull;
@@ -13,6 +14,7 @@ public class ResponseFileUploadRequest {
 
     @NotNull
     @NonEmptyFile
+    @AllowedResponseFile
     @MaxFileSize
     private MultipartFile file;
 }

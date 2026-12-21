@@ -9,6 +9,7 @@ import com.tuitionmanagement.app.domain.enums.RoleName;
 import com.tuitionmanagement.app.domain.enums.SubmissionStatus;
 import com.tuitionmanagement.app.domain.enums.SubmissionType;
 import com.tuitionmanagement.app.dto.StoredFileMetadata;
+import com.tuitionmanagement.app.dto.common.PageResponse;
 import com.tuitionmanagement.app.dto.review.GradeRequest;
 import com.tuitionmanagement.app.dto.review.RemarkRequest;
 import com.tuitionmanagement.app.dto.review.ResponseFileUploadRequest;
@@ -25,8 +26,14 @@ import com.tuitionmanagement.app.repository.UserRepository;
 import com.tuitionmanagement.app.service.StorageService;
 import com.tuitionmanagement.app.service.TeacherReviewService;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.time.Clock;
@@ -36,6 +43,7 @@ import java.util.Locale;
 
 @Service
 @RequiredArgsConstructor
+@Slf4j
 public class TeacherReviewServiceImpl implements TeacherReviewService {
 
     private final SubmissionRepository submissionRepository;
@@ -56,8 +64,28 @@ public class TeacherReviewServiceImpl implements TeacherReviewService {
 
     @Override
     @Transactional(readOnly = true)
+    public PageResponse<TeacherSubmissionSummaryResponse> listSubmissionsPaged(
+            String classLevel,
+            String type,
+            String status,
+            int page,
+            int size
+    ) {
+        int safePage = Math.max(0, page);
+        int safeSize = Math.min(100, Math.max(1, size));
+        Page<Submission> result = submissionRepository.findForTeacherReviewPaged(
+                parseClassLevel(classLevel),
+                parseSubmissionType(type),
+                parseSubmissionStatus(status),
+                PageRequest.of(safePage, safeSize, Sort.by(Sort.Direction.DESC, "submittedAt", "id"))
+        );
+        return PageResponse.from(result, TeacherSubmissionSummaryResponse::from);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public SubmissionDetailResponse getSubmissionDetail(Long submissionId) {
-        return SubmissionDetailResponse.from(findSubmission(submissionId));
+        return buildDetailResponse(findSubmission(submissionId));
     }
 
     @Override
@@ -82,7 +110,7 @@ public class TeacherReviewServiceImpl implements TeacherReviewService {
         submission.setStatus(SubmissionStatus.GRADED);
         submission.setReviewedAt(Instant.now(clock));
 
-        return SubmissionDetailResponse.from(submissionRepository.save(submission));
+        return buildDetailResponse(submissionRepository.save(submission));
     }
 
     @Override
@@ -97,6 +125,7 @@ public class TeacherReviewServiceImpl implements TeacherReviewService {
         MultipartFile file = request.getFile();
 
         StoredFileMetadata storedFile = storageService.uploadFile(file, "teacher-responses/%d".formatted(submission.getId()));
+        registerRollbackCleanup(storedFile);
 
         TeacherResponseFile responseFile = new TeacherResponseFile();
         responseFile.setSubmission(submission);
@@ -104,6 +133,8 @@ public class TeacherReviewServiceImpl implements TeacherReviewService {
         responseFile.setOriginalFilename(storedFile.originalFilename());
         responseFile.setFileUrl(storedFile.fileUrl());
         responseFile.setFileId(storedFile.fileId());
+        responseFile.setStorageProvider(storedFile.storageProvider());
+        responseFile.setFileChecksum(storedFile.checksum());
         responseFile.setContentType(storedFile.contentType());
         responseFile.setFileSizeBytes(storedFile.fileSizeBytes());
 
@@ -121,7 +152,34 @@ public class TeacherReviewServiceImpl implements TeacherReviewService {
         }
         submission.setReviewedAt(Instant.now(clock));
 
-        return SubmissionDetailResponse.from(submissionRepository.save(submission));
+        return buildDetailResponse(submissionRepository.save(submission));
+    }
+
+    private SubmissionDetailResponse buildDetailResponse(Submission submission) {
+        List<Remark> remarks = remarkRepository.findBySubmissionIdOrderByCreatedAtAsc(submission.getId());
+        List<TeacherResponseFile> files = responseFileRepository.findBySubmissionId(submission.getId());
+        return SubmissionDetailResponse.from(submission, remarks, files);
+    }
+
+    private void registerRollbackCleanup(StoredFileMetadata storedFile) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCompletion(int status) {
+                if (status != TransactionSynchronization.STATUS_COMMITTED) {
+                    try {
+                        storageService.deleteFile(storedFile.storageProvider(), storedFile.fileId());
+                        log.info("Cleaned up orphaned response file after rollback provider={} fileId={}",
+                                storedFile.storageProvider(), storedFile.fileId());
+                    } catch (RuntimeException exception) {
+                        log.error("Failed to clean up orphaned response file after rollback provider={} fileId={}",
+                                storedFile.storageProvider(), storedFile.fileId(), exception);
+                    }
+                }
+            }
+        });
     }
 
     private Submission findSubmission(Long submissionId) {
@@ -168,4 +226,15 @@ public class TeacherReviewServiceImpl implements TeacherReviewService {
         }
     }
 
+    private SubmissionStatus parseSubmissionStatus(String value) {
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+
+        try {
+            return SubmissionStatus.valueOf(value.trim().toUpperCase(Locale.ROOT));
+        } catch (RuntimeException exception) {
+            throw new BadRequestException("Submission status must be SUBMITTED, UNDER_REVIEW, REVIEWED, or GRADED");
+        }
+    }
 }

@@ -1,6 +1,7 @@
 package com.tuitionmanagement.app.domain.entity;
 
 import com.tuitionmanagement.app.domain.enums.RoleName;
+import com.tuitionmanagement.app.domain.enums.StorageProviderType;
 import com.tuitionmanagement.app.domain.enums.SubmissionStatus;
 import com.tuitionmanagement.app.domain.enums.SubmissionType;
 import jakarta.persistence.CascadeType;
@@ -9,6 +10,7 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.FetchType;
+import jakarta.persistence.Index;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.OneToMany;
@@ -28,7 +30,17 @@ import java.util.List;
 @Getter
 @Setter
 @Entity
-@Table(name = "submissions")
+@Table(
+        name = "submissions",
+        indexes = {
+                @Index(name = "idx_submissions_deleted_class_type_submitted", columnList = "deleted_at, school_class_id, submission_type, submitted_at"),
+                @Index(name = "idx_submissions_student_deleted_submitted", columnList = "student_id, deleted_at, submitted_at"),
+                @Index(name = "idx_submissions_student_grade_reviewed", columnList = "student_id, deleted_at, grade, reviewed_at"),
+                @Index(name = "idx_submissions_status_type", columnList = "deleted_at, status, submission_type"),
+                @Index(name = "idx_submissions_retention", columnList = "file_deleted_at, deleted_at, reviewed_at, used_at"),
+                @Index(name = "idx_submissions_storage_provider_file", columnList = "storage_provider, file_id")
+        }
+)
 public class Submission extends BaseEntity {
 
     @NotNull
@@ -56,10 +68,20 @@ public class Submission extends BaseEntity {
     @Column(name = "title", nullable = false, length = 180)
     private String title;
 
-    @NotBlank
     @Size(max = 2048)
-    @Column(name = "file_url", nullable = false, length = 2048)
+    @Column(name = "file_url", length = 2048)
     private String fileUrl;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "storage_provider", nullable = false, length = 32)
+    private StorageProviderType storageProvider = StorageProviderType.CLOUDINARY;
+
+    @Size(max = 64)
+    @Column(name = "file_checksum", length = 64)
+    private String fileChecksum;
+
+    @Column(name = "file_deleted_at")
+    private Instant fileDeletedAt;
 
     @Size(max = 255)
     @Column(name = "file_id")

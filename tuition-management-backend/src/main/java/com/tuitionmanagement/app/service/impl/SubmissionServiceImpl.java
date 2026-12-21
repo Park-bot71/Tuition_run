@@ -1,32 +1,49 @@
 package com.tuitionmanagement.app.service.impl;
 
+import com.tuitionmanagement.app.domain.entity.Remark;
 import com.tuitionmanagement.app.domain.entity.Submission;
+import com.tuitionmanagement.app.domain.entity.TeacherResponseFile;
 import com.tuitionmanagement.app.domain.entity.User;
 import com.tuitionmanagement.app.domain.enums.RoleName;
 import com.tuitionmanagement.app.domain.enums.SubmissionStatus;
 import com.tuitionmanagement.app.domain.enums.SubmissionType;
 import com.tuitionmanagement.app.dto.StoredFileMetadata;
+import com.tuitionmanagement.app.dto.common.PageResponse;
 import com.tuitionmanagement.app.dto.submission.SubmissionResponse;
 import com.tuitionmanagement.app.dto.submission.SubmissionUploadRequest;
 import com.tuitionmanagement.app.exception.BadRequestException;
 import com.tuitionmanagement.app.exception.ResourceNotFoundException;
+import com.tuitionmanagement.app.repository.RemarkRepository;
 import com.tuitionmanagement.app.repository.SubmissionRepository;
+import com.tuitionmanagement.app.repository.TeacherResponseFileRepository;
 import com.tuitionmanagement.app.repository.UserRepository;
 import com.tuitionmanagement.app.service.StorageService;
 import com.tuitionmanagement.app.service.SubmissionService;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
+@Slf4j
 public class SubmissionServiceImpl implements SubmissionService {
 
     private final UserRepository userRepository;
     private final SubmissionRepository submissionRepository;
+    private final RemarkRepository remarkRepository;
+    private final TeacherResponseFileRepository responseFileRepository;
     private final StorageService storageService;
 
     @Override
@@ -48,6 +65,7 @@ public class SubmissionServiceImpl implements SubmissionService {
                 request.getFile(),
                 "students/%d/%s".formatted(student.getId(), submissionType.name().toLowerCase(Locale.ROOT))
         );
+        registerRollbackCleanup(storedFile);
 
         Submission submission = new Submission();
         submission.setStudent(student);
@@ -57,20 +75,91 @@ public class SubmissionServiceImpl implements SubmissionService {
         submission.setTitle(request.getTitle().trim());
         submission.setFileUrl(storedFile.fileUrl());
         submission.setFileId(storedFile.fileId());
+        submission.setStorageProvider(storedFile.storageProvider());
+        submission.setFileChecksum(storedFile.checksum());
         submission.setOriginalFilename(storedFile.originalFilename());
         submission.setContentType(storedFile.contentType());
         submission.setFileSizeBytes(storedFile.fileSizeBytes());
 
-        return SubmissionResponse.from(submissionRepository.save(submission));
+        Submission saved = submissionRepository.save(submission);
+        return SubmissionResponse.from(saved, List.of(), List.of());
     }
 
     @Override
     @Transactional(readOnly = true)
     public List<SubmissionResponse> listOwnSubmissions(Long studentId) {
-        return submissionRepository.findByStudentIdAndDeletedAtIsNullOrderBySubmittedAtDesc(studentId)
+        List<Submission> submissions = submissionRepository
+                .findByStudentIdAndDeletedAtIsNullOrderBySubmittedAtDesc(studentId);
+        return mapWithBatchRelations(submissions);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public PageResponse<SubmissionResponse> listOwnSubmissionsPaged(Long studentId, int page, int size) {
+        int safePage = Math.max(0, page);
+        int safeSize = Math.min(100, Math.max(1, size));
+        Page<Submission> result = submissionRepository.findByStudentIdAndDeletedAtIsNull(
+                studentId,
+                PageRequest.of(safePage, safeSize, Sort.by(Sort.Direction.DESC, "submittedAt", "id"))
+        );
+        List<SubmissionResponse> mapped = mapWithBatchRelations(result.getContent());
+        return PageResponse.of(mapped, result.getNumber(), result.getSize(), result.getTotalElements());
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public SubmissionResponse getOwnSubmission(Long studentId, Long submissionId) {
+        Submission submission = submissionRepository.findActiveWithStudentAndSchoolClassById(submissionId)
+                .orElseThrow(() -> new ResourceNotFoundException("Submission not found"));
+        if (!submission.getStudent().getId().equals(studentId)) {
+            throw new AccessDeniedException("You do not have access to this submission");
+        }
+        List<Remark> remarks = remarkRepository.findBySubmissionIdOrderByCreatedAtAsc(submissionId);
+        List<TeacherResponseFile> responseFiles = responseFileRepository.findBySubmissionId(submissionId);
+        return SubmissionResponse.from(submission, remarks, responseFiles);
+    }
+
+    private List<SubmissionResponse> mapWithBatchRelations(List<Submission> submissions) {
+        if (submissions.isEmpty()) {
+            return List.of();
+        }
+        List<Long> ids = submissions.stream().map(Submission::getId).toList();
+        Map<Long, List<Remark>> remarksBySubmission = remarkRepository.findBySubmissionIdInWithTeacher(ids)
                 .stream()
-                .map(SubmissionResponse::from)
+                .collect(Collectors.groupingBy(r -> r.getSubmission().getId()));
+        Map<Long, List<TeacherResponseFile>> filesBySubmission = responseFileRepository
+                .findBySubmissionIdInWithTeacher(ids)
+                .stream()
+                .collect(Collectors.groupingBy(f -> f.getSubmission().getId()));
+
+        return submissions.stream()
+                .map(s -> SubmissionResponse.from(
+                        s,
+                        remarksBySubmission.getOrDefault(s.getId(), List.of()),
+                        filesBySubmission.getOrDefault(s.getId(), List.of())
+                ))
                 .toList();
+    }
+
+    private void registerRollbackCleanup(StoredFileMetadata storedFile) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCompletion(int status) {
+                if (status != TransactionSynchronization.STATUS_COMMITTED) {
+                    try {
+                        storageService.deleteFile(storedFile.storageProvider(), storedFile.fileId());
+                        log.info("Cleaned up orphaned upload after rollback provider={} fileId={}",
+                                storedFile.storageProvider(), storedFile.fileId());
+                    } catch (RuntimeException exception) {
+                        log.error("Failed to clean up orphaned upload after rollback provider={} fileId={}",
+                                storedFile.storageProvider(), storedFile.fileId(), exception);
+                    }
+                }
+            }
+        });
     }
 
     private SubmissionType parseSubmissionType(String value) {
