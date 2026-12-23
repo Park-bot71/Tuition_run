@@ -1,0 +1,15 @@
+global:
+  scrape_interval: 5s
+  evaluation_interval: 5s
+
+scrape_configs:
+  - job_name: tuition-desk-backend
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["backend:8080"]
+        labels:
+          service: tuition-management-backend
+
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]

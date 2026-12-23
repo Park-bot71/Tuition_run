@@ -3,17 +3,60 @@ spring:
     name: tuition-management-backend
   profiles:
     active: ${SPRING_PROFILES_ACTIVE:dev}
+  lifecycle:
+    timeout-per-shutdown-phase: 30s
 
   jpa:
     hibernate:
-      ddl-auto: ${JPA_DDL_AUTO:update}
+      ddl-auto: ${JPA_DDL_AUTO:validate}
     open-in-view: false
     properties:
       hibernate:
-        boot:
-          allow_jdbc_metadata_access: false
-        format_sql: true
+        format_sql: false
+        jdbc:
+          batch_size: 50
+        order_inserts: true
+        order_updates: true
     show-sql: ${JPA_SHOW_SQL:false}
+
+  flyway:
+    enabled: ${FLYWAY_ENABLED:true}
+    locations: classpath:db/migration
+    baseline-on-migrate: ${FLYWAY_BASELINE_ON_MIGRATE:false}
+
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+      timeout: ${REDIS_TIMEOUT:1500ms}
+
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    producer:
+      acks: all
+      retries: 3
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+    consumer:
+      auto-offset-reset: earliest
+      enable-auto-commit: false
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+    listener:
+      ack-mode: manual_immediate
+
+  mail:
+    host: ${MAIL_HOST:localhost}
+    port: ${MAIL_PORT:1025}
+    username: ${MAIL_USERNAME:}
+    password: ${MAIL_PASSWORD:}
+    properties:
+      mail:
+        smtp:
+          auth: ${MAIL_SMTP_AUTH:false}
+          starttls:
+            enable: ${MAIL_SMTP_STARTTLS:false}
 
   servlet:
     multipart:
@@ -22,16 +65,93 @@ spring:
 
 server:
   port: ${SERVER_PORT:8080}
+  shutdown: graceful
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus,metrics
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: when_authorized
+      group:
+        liveness:
+          include: livenessState
+        readiness:
+          include: readinessState,db
+  metrics:
+    tags:
+      application: ${spring.application.name}
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
 
 security:
   jwt:
-    secret: ${JWT_SECRET:change-me-in-production}
+    secret: ${JWT_SECRET}
     expiration-minutes: ${JWT_EXPIRATION_MINUTES:60}
+  cors:
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000,http://localhost}
 
 cleanup:
   submissions:
     retention-days: ${SUBMISSION_RETENTION_DAYS:10}
     cron: ${SUBMISSION_CLEANUP_CRON:0 0 2 * * *}
+    scheduler-enabled: ${SUBMISSION_CLEANUP_SCHEDULER_ENABLED:true}
+    lock-lease-seconds: ${SUBMISSION_CLEANUP_LOCK_LEASE_SECONDS:600}
+    orphan-grace-minutes: ${STORAGE_ORPHAN_GRACE_MINUTES:60}
+
+app:
+  seed:
+    enabled: ${APP_SEED_ENABLED:false}
+  cleanup:
+    run-once: ${APP_CLEANUP_RUN_ONCE:false}
+  cache:
+    backend: ${APP_CACHE_BACKEND:redis}
+  kafka:
+    enabled: ${APP_KAFKA_ENABLED:false}
+    topics:
+      domain-events: ${KAFKA_DOMAIN_EVENTS_TOPIC:tuition.domain.events}
+      domain-events-dlt: ${KAFKA_DOMAIN_EVENTS_DLT_TOPIC:tuition.domain.events.dlt}
+      partitions: ${KAFKA_TOPIC_PARTITIONS:6}
+      dlt-partitions: ${KAFKA_DLT_TOPIC_PARTITIONS:3}
+      replication-factor: ${KAFKA_TOPIC_REPLICATION_FACTOR:1}
+    consumer:
+      notification-concurrency: ${KAFKA_NOTIFICATION_CONCURRENCY:3}
+      audit-concurrency: ${KAFKA_AUDIT_CONCURRENCY:2}
+  outbox:
+    poll-interval-ms: ${OUTBOX_POLL_INTERVAL_MS:500}
+    batch-size: ${OUTBOX_BATCH_SIZE:100}
+  mail:
+    enabled: ${APP_MAIL_ENABLED:false}
+    from: ${APP_MAIL_FROM:noreply@tuitiondesk.local}
+
+storage:
+  provider: ${STORAGE_PROVIDER:minio}
+  signed-url-ttl-minutes: ${STORAGE_SIGNED_URL_TTL_MINUTES:15}
+  cloudinary:
+    cloud-name: ${CLOUDINARY_CLOUD_NAME:}
+    api-key: ${CLOUDINARY_API_KEY:}
+    api-secret: ${CLOUDINARY_API_SECRET:}
+    root-folder: ${CLOUDINARY_FOLDER:tuition-management}
+  r2:
+    endpoint: ${R2_ENDPOINT:}
+    bucket: ${R2_BUCKET:}
+    access-key-id: ${R2_ACCESS_KEY_ID:}
+    secret-access-key: ${R2_SECRET_ACCESS_KEY:}
+    region: ${R2_REGION:auto}
+    public-base-url: ${R2_PUBLIC_BASE_URL:}
+  minio:
+    endpoint: ${MINIO_ENDPOINT:http://localhost:9000}
+    public-endpoint: ${MINIO_PUBLIC_ENDPOINT:http://localhost:9000}
+    bucket: ${MINIO_BUCKET:tuition-desk}
+    access-key: ${MINIO_ACCESS_KEY:}
+    secret-key: ${MINIO_SECRET_KEY:}
+    region: ${MINIO_REGION:us-east-1}
+    auto-create-bucket: ${MINIO_AUTO_CREATE_BUCKET:true}
 
 ---
 spring:
@@ -48,13 +168,62 @@ spring:
       hibernate:
         dialect: ${HIBERNATE_DIALECT:org.hibernate.dialect.H2Dialect}
 
+security:
+  jwt:
+    # Local development only — prod profile requires JWT_SECRET via environment variable
+    secret: ${JWT_SECRET:dev-only-local-jwt-secret-key-at-least-32-bytes-long}
+
+app:
+  seed:
+    enabled: ${APP_SEED_ENABLED:true}
+  cache:
+    backend: ${APP_CACHE_BACKEND:simple}
+  kafka:
+    enabled: ${APP_KAFKA_ENABLED:false}
+  mail:
+    enabled: ${APP_MAIL_ENABLED:false}
+
 storage:
-  provider: cloudinary
-  cloudinary:
-    cloud-name: ${CLOUDINARY_CLOUD_NAME:}
-    api-key: ${CLOUDINARY_API_KEY:}
-    api-secret: ${CLOUDINARY_API_SECRET:}
-    root-folder: ${CLOUDINARY_FOLDER:tuition-management}
+  provider: ${STORAGE_PROVIDER:minio}
+  minio:
+    access-key: ${MINIO_ACCESS_KEY:minioadmin}
+    secret-key: ${MINIO_SECRET_KEY:minioadmin}
+
+---
+spring:
+  config:
+    activate:
+      on-profile: docker
+  datasource:
+    url: ${DB_URL:jdbc:mysql://${DB_HOST:mysql}:${DB_PORT:3306}/${DB_NAME:tuition_management}?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC}
+    username: ${DB_USERNAME:tuition_app}
+    password: ${DB_PASSWORD}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    hikari:
+      maximum-pool-size: ${DB_POOL_MAX_SIZE:20}
+      minimum-idle: ${DB_POOL_MIN_IDLE:5}
+      connection-timeout: 10000
+      idle-timeout: 300000
+      max-lifetime: 1200000
+  jpa:
+    hibernate:
+      ddl-auto: ${JPA_DDL_AUTO:validate}
+    properties:
+      hibernate:
+        dialect: org.hibernate.dialect.MySQLDialect
+
+app:
+  seed:
+    enabled: ${APP_SEED_ENABLED:true}
+  cache:
+    backend: ${APP_CACHE_BACKEND:redis}
+  kafka:
+    enabled: ${APP_KAFKA_ENABLED:true}
+  mail:
+    enabled: ${APP_MAIL_ENABLED:true}
+
+storage:
+  provider: ${STORAGE_PROVIDER:minio}
 
 ---
 spring:
@@ -62,20 +231,32 @@ spring:
     activate:
       on-profile: prod
   datasource:
-    url: ${DB_URL:jdbc:mysql://localhost:3306/tuition_management?useSSL=true&allowPublicKeyRetrieval=false&serverTimezone=UTC}
-    username: ${DB_USERNAME:tuition_app}
-    password: ${DB_PASSWORD:}
-    driver-class-name: ${DB_DRIVER:com.mysql.cj.jdbc.Driver}
+    url: ${DB_URL:jdbc:mysql://${DB_HOST:localhost}:${DB_PORT:3306}/${DB_NAME:tuition_management}?useSSL=true&allowPublicKeyRetrieval=false&serverTimezone=UTC}
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    hikari:
+      maximum-pool-size: ${DB_POOL_MAX_SIZE:25}
+      minimum-idle: ${DB_POOL_MIN_IDLE:5}
+      connection-timeout: 10000
+      idle-timeout: 300000
+      max-lifetime: 1200000
   jpa:
+    hibernate:
+      ddl-auto: validate
     properties:
       hibernate:
-        dialect: ${HIBERNATE_DIALECT:org.hibernate.dialect.MySQLDialect}
+        dialect: org.hibernate.dialect.MySQLDialect
+
+app:
+  seed:
+    enabled: false
+  cache:
+    backend: ${APP_CACHE_BACKEND:redis}
+  kafka:
+    enabled: ${APP_KAFKA_ENABLED:true}
+  mail:
+    enabled: ${APP_MAIL_ENABLED:true}
 
 storage:
-  provider: r2
-  r2:
-    endpoint: ${R2_ENDPOINT:}
-    bucket: ${R2_BUCKET:}
-    access-key-id: ${R2_ACCESS_KEY_ID:}
-    secret-access-key: ${R2_SECRET_ACCESS_KEY:}
-    public-base-url: ${R2_PUBLIC_BASE_URL:}
+  provider: ${STORAGE_PROVIDER:r2}

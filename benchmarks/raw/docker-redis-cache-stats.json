@@ -1,0 +1,39 @@
+﻿{
+    "backend":  "redis",
+    "totalHits":  14244,
+    "totalMisses":  20,
+    "totalErrors":  0,
+    "overallHitRatePercent":  99.86,
+    "caches":  {
+                   "teacher:class:stats":  {
+                                               "hits":  3440,
+                                               "misses":  3,
+                                               "errors":  0,
+                                               "hitRatePercent":  99.91
+                                           },
+                   "teacher:class:roster":  {
+                                                "hits":  3596,
+                                                "misses":  7,
+                                                "errors":  0,
+                                                "hitRatePercent":  99.81
+                                            },
+                   "teacher:dashboard:stats":  {
+                                                   "hits":  5003,
+                                                   "misses":  4,
+                                                   "errors":  0,
+                                                   "hitRatePercent":  99.92
+                                               },
+                   "student:dashboard:summary":  {
+                                                     "hits":  2205,
+                                                     "misses":  6,
+                                                     "errors":  0,
+                                                     "hitRatePercent":  99.73
+                                                 },
+                   "school:classes":  {
+                                          "hits":  0,
+                                          "misses":  0,
+                                          "errors":  0,
+                                          "hitRatePercent":  0.0
+                                      }
+               }
+}

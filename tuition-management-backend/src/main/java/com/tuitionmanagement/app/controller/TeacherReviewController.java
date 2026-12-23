@@ -1,5 +1,6 @@
 package com.tuitionmanagement.app.controller;
 
+import com.tuitionmanagement.app.dto.common.PageResponse;
 import com.tuitionmanagement.app.dto.review.GradeRequest;
 import com.tuitionmanagement.app.dto.review.RemarkRequest;
 import com.tuitionmanagement.app.dto.review.ResponseFileUploadRequest;
@@ -43,6 +44,17 @@ public class TeacherReviewController {
             @RequestParam(required = false) String type
     ) {
         return teacherReviewService.listSubmissions(classLevel, type);
+    }
+
+    @GetMapping("/paged")
+    public PageResponse<TeacherSubmissionSummaryResponse> listSubmissionsPaged(
+            @RequestParam(required = false) String classLevel,
+            @RequestParam(required = false) String type,
+            @RequestParam(required = false) String status,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size
+    ) {
+        return teacherReviewService.listSubmissionsPaged(classLevel, type, status, page, size);
     }
 
     @GetMapping("/{submissionId}")

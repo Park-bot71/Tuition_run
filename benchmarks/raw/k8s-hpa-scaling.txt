@@ -1,0 +1,24 @@
+﻿=== HPA AUTOSCALING POLL LOG ===
+Start: 2026-12-21T14:23:06.2806370+05:30
+[14:23:06] pods=5 | backend-hpa   Deployment/backend   cpu: 102%/60%   2     5     4     13m
+[14:23:16] pods=5 | backend-hpa   Deployment/backend   cpu: 39%/60%   2     5     5     13m
+[14:23:27] pods=5 | backend-hpa   Deployment/backend   cpu: 22%/60%   2     5     5     14m
+[14:23:37] pods=5 | backend-hpa   Deployment/backend   cpu: 152%/60%   2     5     5     14m
+[14:23:48] pods=5 | backend-hpa   Deployment/backend   cpu: 152%/60%   2     5     5     14m
+[14:23:58] pods=5 | backend-hpa   Deployment/backend   cpu: 153%/60%   2     5     5     14m
+[14:24:09] pods=5 | backend-hpa   Deployment/backend   cpu: 81%/60%   2     5     5     14m
+[14:24:19] pods=5 | backend-hpa   Deployment/backend   cpu: 81%/60%   2     5     5     15m
+[14:24:30] pods=5 | backend-hpa   Deployment/backend   cpu: 70%/60%   2     5     5     15m
+[14:24:40] pods=5 | backend-hpa   Deployment/backend   cpu: 77%/60%   2     5     5     15m
+[14:24:51] pods=5 | backend-hpa   Deployment/backend   cpu: 77%/60%   2     5     5     15m
+[14:25:01] pods=5 | backend-hpa   Deployment/backend   cpu: <unknown>/60%   2     5     5     15m
+[14:25:11] pods=5 | backend-hpa   Deployment/backend   cpu: <unknown>/60%   2     5     5     15m
+END HPA:
+NAME          REFERENCE            TARGETS        MINPODS   MAXPODS   REPLICAS   AGE
+backend-hpa   Deployment/backend   cpu: 38%/60%   2         5         5          16m
+NAME                      READY   STATUS    RESTARTS   AGE     IP            NODE                         NOMINATED NODE   READINESS GATES
+backend-8fddf8dc6-46r7p   1/1     Running   0          5m20s   10.244.0.24   tuition-desk-control-plane   <none>           <none>
+backend-8fddf8dc6-86r4x   1/1     Running   0          2m44s   10.244.0.29   tuition-desk-control-plane   <none>           <none>
+backend-8fddf8dc6-h7xn8   1/1     Running   0          5m      10.244.0.26   tuition-desk-control-plane   <none>           <none>
+backend-8fddf8dc6-nllrt   1/1     Running   0          4m4s    10.244.0.27   tuition-desk-control-plane   <none>           <none>
+backend-8fddf8dc6-xxtls   1/1     Running   0          3m28s   10.244.0.28   tuition-desk-control-plane   <none>           <none>

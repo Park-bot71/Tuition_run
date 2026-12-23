@@ -18,6 +18,7 @@ export default function SubmissionDetailPage() {
   const [remark, setRemark] = useState('');
   const [grade, setGrade] = useState('');
   const [responseFile, setResponseFile] = useState(null);
+  const [uploadPercent, setUploadPercent] = useState(0);
   const [error, setError] = useState(null);
   const [success, setSuccess] = useState(null);
   const [isLoading, setLoading] = useState(!state?.submission);
@@ -40,8 +41,7 @@ export default function SubmissionDetailPage() {
         return;
       }
 
-      const ownSubmissions = await api.listOwnSubmissions();
-      const ownSubmission = ownSubmissions.find((item) => String(item.id) === String(submissionId));
+      const ownSubmission = await api.getOwnSubmission(submissionId);
       setSubmission(ownSubmission ?? null);
     } catch (requestError) {
       setError(requestError);
@@ -91,10 +91,32 @@ export default function SubmissionDetailPage() {
     runTeacherAction(async () => {
       const formData = new FormData();
       formData.append('file', responseFile);
-      await api.uploadResponseFile(submissionId, formData);
+      setUploadPercent(0);
+      await api.uploadResponseFileWithProgress(submissionId, formData, setUploadPercent);
       setResponseFile(null);
+      setUploadPercent(0);
       event.target.reset();
     }, 'Response file uploaded.');
+  }
+
+  async function handleOpenSubmissionFile() {
+    setError(null);
+    try {
+      const signed = await api.getSubmissionDownloadUrl(submission.id);
+      window.open(signed.url, '_blank', 'noopener,noreferrer');
+    } catch (requestError) {
+      setError(requestError);
+    }
+  }
+
+  async function handleOpenResponseFile(fileId) {
+    setError(null);
+    try {
+      const signed = await api.getResponseFileDownloadUrl(fileId);
+      window.open(signed.url, '_blank', 'noopener,noreferrer');
+    } catch (requestError) {
+      setError(requestError);
+    }
   }
 
   if (isLoading && !submission) {
@@ -136,13 +158,22 @@ export default function SubmissionDetailPage() {
               </div>
               <FileText size={22} aria-hidden="true" />
             </div>
-            <a className="pdf-preview" href={submission.fileUrl} rel="noreferrer" target="_blank">
-              <FileText size={36} aria-hidden="true" />
-              <div>
-                <strong>Open submitted file</strong>
-                <span>View or download the original PDF</span>
+
+            {submission.fileExpired ? (
+              <div className="retention-notice">
+                <strong>Stored PDF expired under 10-day retention policy</strong>
+                <p>The binary file has been cleaned up from object storage, while grades, remarks, and metadata remain preserved.</p>
               </div>
-            </a>
+            ) : (
+              <button className="pdf-preview pdf-preview-button" onClick={handleOpenSubmissionFile} type="button">
+                <FileText size={36} aria-hidden="true" />
+                <div>
+                  <strong>Open submitted file</strong>
+                  <span>View or download via time-limited signed URL ({submission.storageProvider || 'STORAGE'})</span>
+                </div>
+              </button>
+            )}
+
             <dl className="detail-list">
               <div>
                 <dt>Student</dt>
@@ -160,11 +191,18 @@ export default function SubmissionDetailPage() {
                 <dt>Reviewed</dt>
                 <dd>{formatDateTime(submission.reviewedAt)}</dd>
               </div>
+              <div>
+                <dt>Storage</dt>
+                <dd>{submission.fileExpired ? 'Expired (record preserved)' : (submission.storageProvider || 'Active')}</dd>
+              </div>
             </dl>
-            <a className="secondary-button" href={submission.fileUrl} rel="noreferrer" target="_blank">
-              <Download size={17} aria-hidden="true" />
-              <span>Download file</span>
-            </a>
+
+            {!submission.fileExpired ? (
+              <button className="secondary-button" onClick={handleOpenSubmissionFile} type="button">
+                <Download size={17} aria-hidden="true" />
+                <span>Download file</span>
+              </button>
+            ) : null}
           </section>
 
           {isTeacher ? (
@@ -198,6 +236,14 @@ export default function SubmissionDetailPage() {
                   <span>Response file</span>
                   <input onChange={(event) => setResponseFile(event.target.files?.[0] ?? null)} type="file" />
                 </label>
+                {uploadPercent > 0 ? (
+                  <div className="upload-progress-bar">
+                    <div className="upload-progress-track">
+                      <div className="upload-progress-fill" style={{ width: `${uploadPercent}%` }} />
+                    </div>
+                    <strong>{uploadPercent}%</strong>
+                  </div>
+                ) : null}
                 <button className="secondary-button" disabled={isBusy} type="submit">
                   <FileUp size={17} aria-hidden="true" />
                   <span>Upload reply</span>
@@ -249,13 +295,28 @@ export default function SubmissionDetailPage() {
           </div>
           <div className="file-card-grid">
             {responseFiles.map((file) => (
-              <a className="file-card" href={file.fileUrl} key={file.id} rel="noreferrer" target="_blank">
-                <Download size={18} aria-hidden="true" />
-                <div>
-                  <strong>{file.originalFilename || file.originalFileName}</strong>
-                  <span>{formatDateTime(file.uploadedAt)}</span>
+              file.fileExpired ? (
+                <div className="file-card expired" key={file.id}>
+                  <Download size={18} aria-hidden="true" />
+                  <div>
+                    <strong>{file.originalFilename || file.originalFileName}</strong>
+                    <span>Expired per retention policy</span>
+                  </div>
                 </div>
-              </a>
+              ) : (
+                <button
+                  className="file-card file-card-button"
+                  key={file.id}
+                  onClick={() => handleOpenResponseFile(file.id)}
+                  type="button"
+                >
+                  <Download size={18} aria-hidden="true" />
+                  <div>
+                    <strong>{file.originalFilename || file.originalFileName}</strong>
+                    <span>{formatDateTime(file.uploadedAt)}</span>
+                  </div>
+                </button>
+              )
             ))}
           </div>
         </section>

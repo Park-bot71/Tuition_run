@@ -1,6 +1,7 @@
 package com.tuitionmanagement.app.controller;
 
 import com.tuitionmanagement.app.domain.enums.ClassLevel;
+import com.tuitionmanagement.app.dto.common.PageResponse;
 import com.tuitionmanagement.app.dto.teacher.CreateStudentRequest;
 import com.tuitionmanagement.app.dto.teacher.StudentManagementResponse;
 import com.tuitionmanagement.app.service.TeacherStudentService;
@@ -62,5 +63,15 @@ public class TeacherStudentController {
     @GetMapping("/search")
     public List<StudentManagementResponse> searchStudents(@RequestParam @NotBlank String name) {
         return teacherStudentService.searchStudentsByName(name);
+    }
+
+    @GetMapping("/paged")
+    public PageResponse<StudentManagementResponse> listStudentsPaged(
+            @RequestParam(required = false) ClassLevel classLevel,
+            @RequestParam(required = false) String search,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size
+    ) {
+        return teacherStudentService.listStudentsPaged(classLevel, search, page, size);
     }
 }

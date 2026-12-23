@@ -4,6 +4,7 @@ import com.tuitionmanagement.app.domain.enums.RoleName;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.FetchType;
+import jakarta.persistence.Index;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
@@ -17,7 +18,13 @@ import lombok.Setter;
 @Getter
 @Setter
 @Entity
-@Table(name = "remarks")
+@Table(
+        name = "remarks",
+        indexes = {
+                @Index(name = "idx_remarks_submission_created", columnList = "submission_id, created_at"),
+                @Index(name = "idx_remarks_teacher", columnList = "teacher_id")
+        }
+)
 public class Remark extends BaseEntity {
 
     @NotNull

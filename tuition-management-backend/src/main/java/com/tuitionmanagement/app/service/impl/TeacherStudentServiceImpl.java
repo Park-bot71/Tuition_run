@@ -1,13 +1,18 @@
 package com.tuitionmanagement.app.service.impl;
 
+import com.tuitionmanagement.app.cache.CacheInvalidationService;
+import com.tuitionmanagement.app.cache.CacheNames;
 import com.tuitionmanagement.app.domain.entity.SchoolClass;
 import com.tuitionmanagement.app.domain.entity.User;
 import com.tuitionmanagement.app.domain.enums.ClassLevel;
+import com.tuitionmanagement.app.domain.enums.DomainEventType;
 import com.tuitionmanagement.app.domain.enums.RoleName;
 import com.tuitionmanagement.app.domain.enums.SubmissionType;
+import com.tuitionmanagement.app.dto.common.PageResponse;
 import com.tuitionmanagement.app.dto.teacher.CreateStudentRequest;
 import com.tuitionmanagement.app.dto.teacher.StudentManagementResponse;
 import com.tuitionmanagement.app.dto.teacher.TodaySubmissionStatusResponse;
+import com.tuitionmanagement.app.event.OutboxEventPublisher;
 import com.tuitionmanagement.app.exception.BadRequestException;
 import com.tuitionmanagement.app.exception.ConflictException;
 import com.tuitionmanagement.app.exception.ResourceNotFoundException;
@@ -17,6 +22,10 @@ import com.tuitionmanagement.app.repository.SubmissionRepository;
 import com.tuitionmanagement.app.repository.UserRepository;
 import com.tuitionmanagement.app.service.TeacherStudentService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.cache.annotation.Cacheable;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -38,6 +47,8 @@ public class TeacherStudentServiceImpl implements TeacherStudentService {
     private final SchoolClassRepository schoolClassRepository;
     private final SubmissionRepository submissionRepository;
     private final PasswordEncoder passwordEncoder;
+    private final CacheInvalidationService cacheInvalidationService;
+    private final OutboxEventPublisher outboxEventPublisher;
     private final Clock clock;
 
     @Override
@@ -62,6 +73,19 @@ public class TeacherStudentServiceImpl implements TeacherStudentService {
         student.setEnabled(true);
 
         User savedStudent = userRepository.save(student);
+        cacheInvalidationService.evictAfterStudentMutation(savedStudent.getId(), schoolClass.getClassLevel());
+        outboxEventPublisher.publish(
+                DomainEventType.StudentRegistered,
+                "User",
+                String.valueOf(savedStudent.getId()),
+                "student:" + savedStudent.getId(),
+                Map.of(
+                        "studentId", savedStudent.getId(),
+                        "fullName", savedStudent.getFullName(),
+                        "email", savedStudent.getEmail(),
+                        "classLevel", schoolClass.getClassLevel().name()
+                )
+        );
         return StudentManagementResponse.from(savedStudent, emptyTodayStatus());
     }
 
@@ -73,9 +97,12 @@ public class TeacherStudentServiceImpl implements TeacherStudentService {
 
         student.setEnabled(false);
         userRepository.save(student);
+        ClassLevel classLevel = student.getSchoolClass() != null ? student.getSchoolClass().getClassLevel() : null;
+        cacheInvalidationService.evictAfterStudentMutation(student.getId(), classLevel);
     }
 
     @Override
+    @Cacheable(cacheNames = CacheNames.TEACHER_CLASS_ROSTER, key = "#classLevel.name()")
     @Transactional(readOnly = true)
     public List<StudentManagementResponse> listStudentsByClass(ClassLevel classLevel) {
         List<User> students = userRepository.findByRoleAndEnabledTrueAndSchoolClassClassLevelOrderByFullNameAsc(
@@ -100,6 +127,22 @@ public class TeacherStudentServiceImpl implements TeacherStudentService {
         );
 
         return toResponsesWithTodayStatus(students);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public PageResponse<StudentManagementResponse> listStudentsPaged(ClassLevel classLevel, String search, int page, int size) {
+        int safePage = Math.max(0, page);
+        int safeSize = Math.min(100, Math.max(1, size));
+        String cleanSearch = (search == null || search.isBlank()) ? null : search.trim();
+        Page<User> result = userRepository.findActiveStudentsPaged(
+                RoleName.STUDENT,
+                classLevel,
+                cleanSearch,
+                PageRequest.of(safePage, safeSize, Sort.by(Sort.Direction.ASC, "fullName", "id"))
+        );
+        List<StudentManagementResponse> mapped = toResponsesWithTodayStatus(result.getContent());
+        return PageResponse.of(mapped, result.getNumber(), result.getSize(), result.getTotalElements());
     }
 
     private List<StudentManagementResponse> toResponsesWithTodayStatus(List<User> students) {

@@ -5,6 +5,7 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.core.userdetails.UserDetails;
@@ -16,6 +17,7 @@ import java.io.IOException;
 
 @Component
 @RequiredArgsConstructor
+@Slf4j
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
     private static final String AUTHORIZATION_HEADER = "Authorization";
@@ -45,7 +47,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             return null;
         }
 
-        return authorizationHeader.substring(BEARER_PREFIX.length());
+        return authorizationHeader.substring(BEARER_PREFIX.length()).trim();
     }
 
     private void authenticateRequest(String token, HttpServletRequest request) {
@@ -53,7 +55,14 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             String username = jwtService.extractUsername(token);
             UserDetails userDetails = userDetailsService.loadUserByUsername(username);
 
+            if (!userDetails.isEnabled()) {
+                log.debug("Rejected JWT for disabled account username={}", username);
+                SecurityContextHolder.clearContext();
+                return;
+            }
+
             if (!jwtService.isTokenValid(token, userDetails)) {
+                SecurityContextHolder.clearContext();
                 return;
             }
 

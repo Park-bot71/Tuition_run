@@ -1,11 +1,13 @@
 node_modules/
 dist/
 target/
+data/
 .vite/
 
 .env
 .env.*
 !.env.example
+k8s/02-secrets.yaml
 
 *.mv.db
 *.trace.db

@@ -18,12 +18,16 @@ public class SubmissionRetentionPolicy {
         this.retentionPeriod = retentionPeriod;
     }
 
+    public Duration getRetentionPeriod() {
+        return retentionPeriod;
+    }
+
     public Instant cutoff(Instant now) {
         return now.minus(retentionPeriod);
     }
 
     public boolean isEligibleForDeletion(Submission submission, Instant now) {
-        if (submission.getDeletedAt() != null) {
+        if (submission.getDeletedAt() != null || submission.getFileDeletedAt() != null) {
             return false;
         }
 

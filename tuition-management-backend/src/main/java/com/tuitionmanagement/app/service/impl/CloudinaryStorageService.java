@@ -2,12 +2,12 @@ package com.tuitionmanagement.app.service.impl;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.tuitionmanagement.app.domain.enums.StorageProviderType;
 import com.tuitionmanagement.app.dto.StoredFileMetadata;
 import com.tuitionmanagement.app.exception.FileStorageException;
-import com.tuitionmanagement.app.service.StorageService;
-import lombok.RequiredArgsConstructor;
+import com.tuitionmanagement.app.service.StorageProviderStrategy;
+import io.micrometer.core.instrument.MeterRegistry;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -24,13 +24,11 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 
 @Service
-@Profile("dev")
-@RequiredArgsConstructor
-public class CloudinaryStorageService implements StorageService {
+public class CloudinaryStorageService implements StorageProviderStrategy {
 
     private static final String RAW_UPLOAD_URL = "https://api.cloudinary.com/v1_1/%s/raw/upload";
     private static final String RAW_DESTROY_URL = "https://api.cloudinary.com/v1_1/%s/raw/destroy";
@@ -38,35 +36,70 @@ public class CloudinaryStorageService implements StorageService {
     };
 
     private final ObjectMapper objectMapper;
+    private final MeterRegistry meterRegistry;
     private final HttpClient httpClient = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(15))
             .build();
 
-    @Value("${storage.cloudinary.cloud-name}")
-    private String cloudName;
+    private final String cloudName;
+    private final String apiKey;
+    private final String apiSecret;
+    private final String rootFolder;
 
-    @Value("${storage.cloudinary.api-key}")
-    private String apiKey;
+    public CloudinaryStorageService(
+            ObjectMapper objectMapper,
+            MeterRegistry meterRegistry,
+            @Value("${storage.cloudinary.cloud-name:}") String cloudName,
+            @Value("${storage.cloudinary.api-key:}") String apiKey,
+            @Value("${storage.cloudinary.api-secret:}") String apiSecret,
+            @Value("${storage.cloudinary.root-folder:tuition-management}") String rootFolder
+    ) {
+        this.objectMapper = objectMapper;
+        this.meterRegistry = meterRegistry;
+        this.cloudName = cloudName;
+        this.apiKey = apiKey;
+        this.apiSecret = apiSecret;
+        this.rootFolder = rootFolder;
+    }
 
-    @Value("${storage.cloudinary.api-secret}")
-    private String apiSecret;
+    @Override
+    public StorageProviderType getProviderType() {
+        return StorageProviderType.CLOUDINARY;
+    }
 
-    @Value("${storage.cloudinary.root-folder}")
-    private String rootFolder;
+    @Override
+    public boolean isConfigured() {
+        return !isBlank(cloudName) && !isBlank(apiKey) && !isBlank(apiSecret);
+    }
 
     @Override
     public StoredFileMetadata uploadFile(MultipartFile file, String folder) {
-        assertConfigured();
+        String filename = StorageObjectSupport.sanitizeFilename(file.getOriginalFilename());
+        String key = StorageObjectSupport.buildObjectKey(folder, filename);
+        try {
+            return uploadBytes(file.getBytes(), key, filename, file.getContentType());
+        } catch (IOException exception) {
+            recordMetric("upload", "failure");
+            throw new FileStorageException("Unable to read uploaded file bytes", exception);
+        }
+    }
 
-        String fileId = buildFileId(folder, file.getOriginalFilename());
+    @Override
+    public StoredFileMetadata uploadBytes(byte[] content, String objectKey, String originalFilename, String contentType) {
+        assertConfigured();
+        String checksum = StorageObjectSupport.sha256Hex(content);
+        String safeName = StorageObjectSupport.sanitizeFilename(originalFilename);
+        String resolvedContentType = isBlank(contentType) ? "application/octet-stream" : contentType;
+
         long timestamp = Instant.now().getEpochSecond();
         Map<String, String> signedParams = new LinkedHashMap<>();
         signedParams.put("folder", rootFolder);
-        signedParams.put("public_id", fileId);
+        signedParams.put("public_id", objectKey);
         signedParams.put("timestamp", String.valueOf(timestamp));
+        signedParams.put("type", "authenticated");
 
-        String boundary = "----tuition-management-" + fileId.replace("/", "-");
-        byte[] body = buildMultipartBody(boundary, signedParams, sign(signedParams), file);
+        String boundary = "----tuition-management-" + objectKey.replace("/", "-");
+        byte[] body = buildMultipartBody(boundary, signedParams, sign(signedParams), content, safeName, resolvedContentType);
 
         HttpRequest request = HttpRequest.newBuilder()
                 .uri(URI.create(RAW_UPLOAD_URL.formatted(cloudName)))
@@ -74,15 +107,63 @@ public class CloudinaryStorageService implements StorageService {
                 .POST(HttpRequest.BodyPublishers.ofByteArray(body))
                 .build();
 
-        Map<String, Object> responseBody = sendForJson(request, "Storage upload failed");
+        try {
+            Map<String, Object> responseBody = sendForJson(request, "Storage upload failed");
+            recordMetric("upload", "success");
+            return new StoredFileMetadata(
+                    requireString(responseBody, "public_id"),
+                    requireString(responseBody, "secure_url"),
+                    safeName,
+                    resolvedContentType,
+                    (long) content.length,
+                    StorageProviderType.CLOUDINARY,
+                    checksum
+            );
+        } catch (RuntimeException exception) {
+            recordMetric("upload", "failure");
+            throw exception;
+        }
+    }
 
-        return new StoredFileMetadata(
-                requireString(responseBody, "public_id"),
-                requireString(responseBody, "secure_url"),
-                originalFilename(file),
-                file.getContentType(),
-                file.getSize()
-        );
+    @Override
+    public byte[] downloadFile(String fileId) {
+        assertConfigured();
+        String signedUrl = generateSignedDownloadUrl(fileId, Duration.ofMinutes(5));
+        HttpRequest request = HttpRequest.newBuilder()
+                .uri(URI.create(signedUrl))
+                .GET()
+                .build();
+        try {
+            HttpResponse<byte[]> response = httpClient.send(request, HttpResponse.BodyHandlers.ofByteArray());
+            if (response.statusCode() < 200 || response.statusCode() >= 300) {
+                throw new FileStorageException("Cloudinary download failed with status " + response.statusCode());
+            }
+            return response.body();
+        } catch (IOException exception) {
+            throw new FileStorageException("Cloudinary download failed", exception);
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            throw new FileStorageException("Cloudinary download interrupted", exception);
+        }
+    }
+
+    @Override
+    public boolean fileExists(String fileId) {
+        assertConfigured();
+        String signedUrl = generateSignedDownloadUrl(fileId, Duration.ofMinutes(2));
+        HttpRequest request = HttpRequest.newBuilder()
+                .uri(URI.create(signedUrl))
+                .method("HEAD", HttpRequest.BodyPublishers.noBody())
+                .build();
+        try {
+            HttpResponse<Void> response = httpClient.send(request, HttpResponse.BodyHandlers.discarding());
+            return response.statusCode() >= 200 && response.statusCode() < 300;
+        } catch (IOException exception) {
+            throw new FileStorageException("Cloudinary existence check failed", exception);
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            throw new FileStorageException("Cloudinary existence check interrupted", exception);
+        }
     }
 
     @Override
@@ -93,11 +174,13 @@ public class CloudinaryStorageService implements StorageService {
         Map<String, String> signedParams = new LinkedHashMap<>();
         signedParams.put("public_id", fileId);
         signedParams.put("timestamp", String.valueOf(timestamp));
+        signedParams.put("type", "authenticated");
 
         Map<String, String> form = new LinkedHashMap<>();
         form.put("api_key", apiKey);
         form.put("public_id", fileId);
         form.put("timestamp", String.valueOf(timestamp));
+        form.put("type", "authenticated");
         form.put("signature", sign(signedParams));
 
         HttpRequest request = HttpRequest.newBuilder()
@@ -106,25 +189,48 @@ public class CloudinaryStorageService implements StorageService {
                 .POST(HttpRequest.BodyPublishers.ofString(toFormBody(form)))
                 .build();
 
-        Map<String, Object> responseBody = sendForJson(request, "Storage delete failed");
-        String result = requireString(responseBody, "result");
-        if (!"ok".equalsIgnoreCase(result) && !"not found".equalsIgnoreCase(result)) {
-            throw new FileStorageException("Storage delete failed with result: " + result);
+        try {
+            Map<String, Object> responseBody = sendForJson(request, "Storage delete failed");
+            String result = requireString(responseBody, "result");
+            if (!"ok".equalsIgnoreCase(result) && !"not found".equalsIgnoreCase(result)) {
+                throw new FileStorageException("Storage delete failed with result: " + result);
+            }
+            recordMetric("delete", "success");
+        } catch (RuntimeException exception) {
+            recordMetric("delete", "failure");
+            throw exception;
         }
     }
 
     @Override
     public String getFileUrl(String fileId) {
         assertConfigured();
-        return "https://res.cloudinary.com/%s/raw/upload/%s".formatted(cloudName, fileId);
+        return "https://res.cloudinary.com/%s/raw/authenticated/%s".formatted(cloudName, fileId);
     }
 
-    private String buildFileId(String folder, String originalFilename) {
-        String normalizedFolder = folder == null || folder.isBlank()
-                ? "files"
-                : folder.trim().replaceAll("[^a-zA-Z0-9/_-]", "-");
-        String extension = extensionFrom(originalFilename);
-        return "%s/%s%s".formatted(normalizedFolder, UUID.randomUUID(), extension);
+    @Override
+    public String generateSignedDownloadUrl(String fileId, Duration ttl) {
+        assertConfigured();
+        long expiresAt = Instant.now().plus(ttl).getEpochSecond();
+        Map<String, String> params = new LinkedHashMap<>();
+        params.put("public_id", fileId);
+        params.put("expires_at", String.valueOf(expiresAt));
+        params.put("timestamp", String.valueOf(Instant.now().getEpochSecond()));
+        String signature = sign(params);
+        return "https://api.cloudinary.com/v1_1/%s/raw/download?public_id=%s&type=authenticated&api_key=%s&timestamp=%s&expires_at=%s&signature=%s"
+                .formatted(
+                        cloudName,
+                        encode(fileId),
+                        encode(apiKey),
+                        encode(params.get("timestamp")),
+                        encode(params.get("expires_at")),
+                        encode(signature)
+                );
+    }
+
+    @Override
+    public List<String> listObjectKeys(String prefix) {
+        return List.of();
     }
 
     private Map<String, Object> sendForJson(HttpRequest request, String failureMessage) {
@@ -133,7 +239,6 @@ public class CloudinaryStorageService implements StorageService {
             if (response.statusCode() < 200 || response.statusCode() >= 300) {
                 throw new FileStorageException(failureMessage + " with status " + response.statusCode());
             }
-
             return objectMapper.readValue(response.body(), RESPONSE_TYPE);
         } catch (IOException exception) {
             throw new FileStorageException(failureMessage, exception);
@@ -147,18 +252,23 @@ public class CloudinaryStorageService implements StorageService {
             String boundary,
             Map<String, String> signedParams,
             String signature,
-            MultipartFile file
+            byte[] content,
+            String originalFilename,
+            String contentType
     ) {
         try {
             ByteArrayOutputStream output = new ByteArrayOutputStream();
-
             writeField(output, boundary, "api_key", apiKey);
             writeField(output, boundary, "signature", signature);
             for (Map.Entry<String, String> entry : signedParams.entrySet()) {
                 writeField(output, boundary, entry.getKey(), entry.getValue());
             }
-
-            writeFile(output, boundary, file);
+            output.write(("--" + boundary + "\r\n").getBytes(StandardCharsets.UTF_8));
+            output.write(("Content-Disposition: form-data; name=\"file\"; filename=\"" + originalFilename + "\"\r\n")
+                    .getBytes(StandardCharsets.UTF_8));
+            output.write(("Content-Type: " + contentType + "\r\n\r\n").getBytes(StandardCharsets.UTF_8));
+            output.write(content);
+            output.write("\r\n".getBytes(StandardCharsets.UTF_8));
             output.write(("--" + boundary + "--\r\n").getBytes(StandardCharsets.UTF_8));
             return output.toByteArray();
         } catch (IOException exception) {
@@ -170,15 +280,6 @@ public class CloudinaryStorageService implements StorageService {
         output.write(("--" + boundary + "\r\n").getBytes(StandardCharsets.UTF_8));
         output.write(("Content-Disposition: form-data; name=\"" + name + "\"\r\n\r\n").getBytes(StandardCharsets.UTF_8));
         output.write((value + "\r\n").getBytes(StandardCharsets.UTF_8));
-    }
-
-    private void writeFile(ByteArrayOutputStream output, String boundary, MultipartFile file) throws IOException {
-        output.write(("--" + boundary + "\r\n").getBytes(StandardCharsets.UTF_8));
-        output.write(("Content-Disposition: form-data; name=\"file\"; filename=\"" + originalFilename(file) + "\"\r\n")
-                .getBytes(StandardCharsets.UTF_8));
-        output.write(("Content-Type: " + file.getContentType() + "\r\n\r\n").getBytes(StandardCharsets.UTF_8));
-        output.write(file.getBytes());
-        output.write("\r\n".getBytes(StandardCharsets.UTF_8));
     }
 
     private String sign(Map<String, String> params) {
@@ -219,32 +320,23 @@ public class CloudinaryStorageService implements StorageService {
         if (value == null || value.toString().isBlank()) {
             throw new FileStorageException("Storage response did not include " + key);
         }
-
         return value.toString();
     }
 
+    private void recordMetric(String operation, String outcome) {
+        if (meterRegistry != null) {
+            meterRegistry.counter(
+                    "tuition.storage." + operation + "s",
+                    "provider", "cloudinary",
+                    "outcome", outcome
+            ).increment();
+        }
+    }
+
     private void assertConfigured() {
-        if (isBlank(cloudName) || isBlank(apiKey) || isBlank(apiSecret)) {
-            throw new FileStorageException("Storage environment variables are not configured");
+        if (!isConfigured()) {
+            throw new FileStorageException("Cloudinary storage environment variables are not configured");
         }
-    }
-
-    private String originalFilename(MultipartFile file) {
-        String filename = file.getOriginalFilename();
-        return filename == null || filename.isBlank() ? "file" : filename.trim();
-    }
-
-    private String extensionFrom(String filename) {
-        if (filename == null || filename.isBlank() || !filename.contains(".")) {
-            return "";
-        }
-
-        String extension = filename.substring(filename.lastIndexOf(".")).toLowerCase();
-        if (!extension.matches("\\.[a-z0-9]{1,10}")) {
-            return "";
-        }
-
-        return extension;
     }
 
     private boolean isBlank(String value) {
